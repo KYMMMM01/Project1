@@ -49,7 +49,7 @@ import { claimAtHome } from '../homeClaim';
 import type { HudEnv } from '../env';
 import { CLASS_TAPE, unitPhoto, unitPortrait } from '../kit';
 import { bestCat } from '../planMath';
-import { luckLine, offerRoute, paidBy, rewardTiles, soCloseWaves, unspentFish, type Paid, type RewardTile } from '../policy';
+import { luckTop, offerRoute, paidBy, rewardTiles, soCloseWaves, unspentFish, type Paid, type RewardTile } from '../policy';
 import { currentSettings } from '../settings';
 
 export interface ResultHandlers {
@@ -280,17 +280,15 @@ export function openResult(env: HudEnv, victory: boolean, abandoned: boolean, ha
       if (i > 0) drawDashedLine(lines, listX, listY + i * ROW_H, listR, listY + i * ROW_H, { color: Color.kraftDark, width: 2, dash: 8, gap: 8, alpha: 0.7 });
     });
     sheet.addChild(lines);
-    const luck = luckLine(stats.summonLuck, victory);
-    // The luck line may wrap to two lines in English: it is centred in the gap between the list and the seed line. A win shows none when the luck was bad.
+    // The luck line is centred in the gap between the list and the seed line.
     const seedY = SHEET_H - 32;
-    const luckT = luck && uiLabel(t(`hud.res.luck.${luck.kind}`, { n: luck.n }), { size: 24, wrap: W - 80, lineHeight: 30 });
-    luckT?.position.set(W / 2, (listY + cells.length * ROW_H + seedY - 12) / 2);
+    const luckT = uiLabel(t('hud.res.luck', { n: luckTop(stats.summonLuck) }), { size: 24, wrap: W - 80, lineHeight: 30 });
+    luckT.position.set(W / 2, (listY + cells.length * ROW_H + seedY - 12) / 2);
     const seedT = uiLabel(t('hud.res.seed', { seed: stats.seed }), { size: 22, color: Color.inkSoft });
     seedT.position.set(W / 2, seedY);
-    if (luckT) sheet.addChild(luckT);
-    sheet.addChild(seedT);
+    sheet.addChild(luckT, seedT);
     rows.forEach((row, i) => lay(row, ROWS_AT + i * ROW_STEP, 22, 0));
-    if (luckT) lay(luckT, ROWS_AT + rows.length * ROW_STEP, 0, 8);
+    lay(luckT, ROWS_AT + rows.length * ROW_STEP, 0, 8);
     lay(seedT, ROWS_AT + rows.length * ROW_STEP + 0.1, 0, 0);
   };
   // The page and its list are hidden until their turn in the laying down, so they cost a frame of building and no drawing: one stage.
