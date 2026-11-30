@@ -46,13 +46,11 @@ describe('director palette', () => {
 
   it('maps cosmetic ids to themes and falls back to the default', () => {
     expect(themeOf('fx_default').index).toBe(0);
-    expect(themeOf('fx_default').count).toBe(0);
     expect(themeOf('fx_gem1').index).toBe(1);
     expect(themeOf('fx_gem2').index).toBe(2);
     expect(themeOf('fx_gem3').index).toBe(3);
     expect(themeOf('fx_gem9').index).toBe(0);
     expect(themeOf('').index).toBe(0);
-    for (const i of [1, 2, 3]) expect(themeOf(`fx_gem${i}`).count).toBeGreaterThan(0);
   });
 
   it('has nothing purple anywhere in the staging: every effect colour is a paper token or a mix of two', () => {

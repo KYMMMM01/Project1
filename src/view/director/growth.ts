@@ -6,7 +6,7 @@
 import { tex } from '@/core/assets';
 import { t } from '@/core/i18n';
 import { audio, soundPass } from '@/audio';
-import { CELL_ARRIVE_GAP, CELL_LOOKS, CELL_TOUCHDOWN, awakeningCutIn, type EmitDef } from '@/fx';
+import { CELL_ARRIVE_GAP, CELL_LOOKS, CELL_TOUCHDOWN, awakeningCutIn } from '@/fx';
 import type { ClassId, SummonSource } from '@/game';
 import { classDef, relicDef, unitClass, unitRarityIndex } from '@/game';
 import { CELL_COUNT, cellCenterX, cellCenterY } from '@/game/geometry';
@@ -15,9 +15,10 @@ import { Color, RARITY_ORDER, Rarity } from '@/ui/theme';
 import type { SfxId } from '@/audio/api';
 import type { BannerService } from './banners';
 import type { CurrencyService } from './currency';
-import { SOFT_RING, SPARKLE_UP, STAR_POP, THEME_SPRAY } from './defs';
+import { SOFT_RING, SPARKLE_UP, STAR_POP } from './defs';
 import type { MusicService } from './music';
 import { CLASS_COLOR, themeOf } from './palette';
+import { playTheme, themeLead } from './summonTheme';
 import { DUCK_BY_TIER, SummonRate, specialRing, summonPlan } from './policy';
 import type { Bus, Stage } from './stage';
 import { Hue } from '@/fx/palette';
@@ -52,8 +53,6 @@ export function mountGrowth(stage: Stage, on: Bus, banners: BannerService, music
   const ps = fx.ps;
   const rate = new SummonRate();
   const theme = themeOf(ctx.run.fxTheme);
-  /** One spray recipe per theme, built once: the theme only swaps the shape, colours and gravity of the extra layer. */
-  const themeDef: EmitDef = { ...THEME_SPRAY, tex: theme.tex, gravity: theme.gravity };
   let lastBig = -99;
   let awakenCount = 0;
   /** When the last awakening and the last crowning began (director clock): the king's stinger is not played over an awakening or over another crowning. */
@@ -61,10 +60,11 @@ export function mountGrowth(stage: Stage, on: Bus, banners: BannerService, music
   let lastKing = -99;
   let litCells: readonly number[] = [];
 
-  /** Cosmetic summon-effect theme: extra pieces on top of the rarity colours, never instead of them. */
-  const themeBurst = (x: number, y: number, tier: number): void => {
-    if (theme.count === 0 || tier < 1) return;
-    ps.burst(themeDef, x, y, { colors: theme.colors, count: (theme.count / 6) * (1 + tier * 0.45), scale: 1 + tier * 0.1 });
+  /** Cosmetic summon-effect theme: a show on top of the rarity colours, never instead of them. It is timed to the cat's landing, `wait` seconds from now. */
+  const themeShow = (wait: number, x: number, y: number, tier: number, lite = false): void => {
+    const start = wait - themeLead(theme);
+    if (start > 0) stage.laterReal(start, () => playTheme(ps, theme, x, y, tier, lite));
+    else playTheme(ps, theme, x, y, tier, lite, 1, -start);
   };
 
   /** Reveal of the tier's recipe; legendary and better share one short version when they come close together. */
@@ -83,6 +83,8 @@ export function mountGrowth(stage: Stage, on: Bus, banners: BannerService, music
     const tier = unitRarityIndex(u.id);
     const rapid = rate.note(stage.now);
     const plan = summonPlan(tier, rapid, stage.now - lastBig);
+    // Every summon sound opens with the pop of the sticker landing, so it waits for the reveal (the effect charges in silence).
+    const lag = plan.thin ? 0 : (REVEAL_DELAY[plan.quick ? 2 : tier] ?? 0);
     const play = (): void => {
       if (plan.thin) {
         // Rapid tapping: the colour and the pop stay, the extra layers go.
@@ -93,10 +95,7 @@ export function mountGrowth(stage: Stage, on: Bus, banners: BannerService, music
         const duck = DUCK_BY_TIER[tier];
         if (duck) music.duck(duck.depth, duck.seconds);
       }
-      if (!plan.thin) themeBurst(x, y, tier);
       const sfx = plan.popOnly ? SUMMON_SFX[0] : SUMMON_SFX[tier];
-      // Every summon sound opens with the pop of the sticker landing, so it waits for the reveal (the effect charges in silence).
-      const lag = plan.thin ? 0 : (REVEAL_DELAY[plan.quick ? 2 : tier] ?? 0);
       const volume = SUMMON_VOLUME[plan.popOnly ? 0 : tier] ?? 0.6;
       if (sfx && lag > 0) stage.laterReal(lag, () => stage.play(stage.rules.summon, sfx, volume, 1, 0.03));
       else if (sfx) stage.play(stage.rules.summon, sfx, volume, 1, 0.03);
@@ -106,6 +105,7 @@ export function mountGrowth(stage: Stage, on: Bus, banners: BannerService, music
     const lead = tossFor(e.source, motion.reduced);
     if (lead > 0) stage.laterReal(lead, play);
     else play();
+    themeShow(lead + lag, x, y, tier, plan.thin);
   });
 
   /** Free summons (relic, twin bells, offer picks) get a small sparkle so they read as a gift. */
@@ -136,7 +136,7 @@ export function mountGrowth(stage: Stage, on: Bus, banners: BannerService, music
         if (!soundPass.old) audio.play(KING_CRY[r.id.charAt(0)] ?? 'cat_king_w', { volume: 0.9, delay: 0.15 });
       });
     }
-    themeBurst(x, y, tier);
+    themeShow(MERGE_SECONDS, x, y, tier);
     if (e.jumped) {
       // Snack stick: the unit skipped a rarity, so it gets a second ring, a rising flourish and a gold chime.
       stage.laterReal(0.2, () => {
@@ -178,7 +178,7 @@ export function mountGrowth(stage: Stage, on: Bus, banners: BannerService, music
       color: CLASS_COLOR[unitClass(id)],
       onImpact: () => {
         fx.summonReveal(x, y, 4, { quick: true });
-        themeBurst(x, y, 4);
+        themeShow(REVEAL_DELAY[2] ?? 0, x, y, 4);
         audio.stinger('mythic');
         music.duck(DUCK_BY_TIER[4]!.depth, DUCK_BY_TIER[4]!.seconds);
       },

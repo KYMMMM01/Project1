@@ -4,7 +4,6 @@ import type { BossAbilityId, ClassId, EnemyId, StatusKind, UnitId } from '@/game
 import { mixColor } from '@/core/math';
 import { Light } from '@/fx/light';
 import { CLASS_HUE, Hue } from '@/fx/palette';
-import type { FxTexId } from '@/fx/textures';
 import { Color, TapeColors } from '@/ui/theme';
 
 /** Colour of the puff and shards an enemy leaves behind: each enemy's dominant paper, taken from its sticker. */
@@ -137,21 +136,18 @@ export const ABILITY_CAPTION: Readonly<Record<BossAbilityId, string>> = {
   spill: 'director.ability.spill',
 };
 
-/** A cosmetic summon-effect theme: extra particles added on top of the rarity colours, never instead. */
+/** A cosmetic summon-effect theme: its show (`summonTheme.ts`) plays on top of the rarity colours, never instead. */
 export interface FxThemeSpec {
+  /** 0 = the default effect: no show of its own. */
   index: 0 | 1 | 2 | 3;
-  tex: FxTexId;
   colors: readonly number[];
-  /** Extra particles per reveal at tier 1; grows with the tier. */
-  count: number;
-  gravity: number;
 }
 
 const THEMES: readonly FxThemeSpec[] = [
-  { index: 0, tex: 'sparkle', colors: [Hue.cream], count: 0, gravity: 0 },
-  { index: 1, tex: 'heart', colors: [Hue.heart, Color.berry, Hue.cream], count: 5, gravity: 120 },
-  { index: 2, tex: 'star', colors: [Hue.ice, Hue.iceLight, Hue.cream], count: 6, gravity: -40 },
-  { index: 3, tex: 'paw', colors: [Hue.sun, Hue.ember, Hue.cream], count: 5, gravity: 220 },
+  { index: 0, colors: [Hue.cream] },
+  { index: 1, colors: [mixColor(Color.berry, Color.paperLight, 0.3), Color.berry, mixColor(Color.berry, Color.paperLight, 0.5)] },
+  { index: 2, colors: [Hue.gold, Hue.ember, Hue.water] },
+  { index: 3, colors: [Hue.ice, TapeColors.pink.base, Hue.iceLight] },
 ];
 
 /** Cosmetic ids look like `fx_default`, `fx_gem1`..`fx_gem3`; anything unknown plays the default. */

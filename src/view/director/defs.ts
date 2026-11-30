@@ -161,9 +161,3 @@ export const SOFT_RING: EmitDef = {
   sizeEase: Ease.cubicOut,
 };
 
-/** A cosmetic theme's extra layer: pieces thrown up and out of a reveal. */
-export const THEME_SPRAY: EmitDef = {
-  tex: 'sparkle', prio: 2, count: 6, life: [0.7, 1.2], speed: [140, 340], dir: -PI / 2, spread: 1.3, drag: 1.6, gravity: 0,
-  size: [18, 30], sizeEnd: [10, 16], spin: [-4, 4], rot: [0, TAU], colors: [W], fadeIn: 0.05, fadeOut: 0.4,
-};
-

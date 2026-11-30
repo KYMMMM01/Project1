@@ -125,6 +125,10 @@ export class Game {
     app.stage.addChild(this.root);
     app.stage.eventMode = 'static';
 
+    this.insetProbe = document.createElement('div');
+    this.insetProbe.style.cssText =
+      'position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;height:env(safe-area-inset-top);width:env(safe-area-inset-bottom)';
+    document.body.appendChild(this.insetProbe);
     this.layout();
     // A phone fires these in bursts (the address bar sliding, a pinch, the keyboard): each answer is one pass a frame at most, and a pass that finds the
     // same size and density does nothing (it would otherwise rebuild the drawing buffer, 45 MB of it, and every scene's layout, for no change).
@@ -132,6 +136,8 @@ export class Game {
     window.addEventListener('resize', queue);
     window.addEventListener('orientationchange', queue);
     window.visualViewport?.addEventListener('resize', queue);
+    // The insets change without a resize when the bars do (edge to edge, the window keeps its size).
+    new ResizeObserver(queue).observe(this.insetProbe);
 
     document.addEventListener('visibilitychange', () => {
       // The page itself going away or coming back (not a pause for an ad or a lost graphics context): the trail's "the player left" mark.
@@ -237,6 +243,8 @@ export class Game {
 
   private layoutQueued = false;
   private layoutKey = '';
+  /** As tall as the top inset and as wide as the bottom one, so its size says when either changes. */
+  private insetProbe!: HTMLElement;
 
   private queueLayout(): void {
     if (this.layoutQueued) return;
@@ -253,7 +261,11 @@ export class Game {
     const vh = Math.max(1, Math.floor(vv?.height ?? window.innerHeight));
     const density = window.devicePixelRatio || 1;
     const key = `${vw}x${vh}@${density}`;
-    if (key === this.layoutKey) return;
+    if (key === this.layoutKey) {
+      // Same window, but the bars over it may have changed (Android: 3 buttons to gestures): only the scenes lay out again.
+      if (this.readSafeArea(this.scale)) this.events.emit('resize', { w: this.w, h: this.h });
+      return;
+    }
     this.layoutKey = key;
 
     // Fit width first; let height flex inside the supported range; letterbox whatever is left over.
@@ -287,22 +299,19 @@ export class Game {
     this.events.emit('resize', { w: this.w, h: this.h });
   }
 
-  private readSafeArea(scale: number): void {
-    const probe = document.createElement('div');
-    probe.style.cssText =
-      'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;' +
-      'padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);';
-    document.body.appendChild(probe);
-    const cs = getComputedStyle(probe);
-    const top = parseFloat(cs.paddingTop) || 0;
-    const bottom = parseFloat(cs.paddingBottom) || 0;
-    probe.remove();
+  /** Read the insets; true when they changed. */
+  private readSafeArea(scale: number): boolean {
+    const { height: top, width: bottom } = this.insetProbe.getBoundingClientRect();
     // Insets only matter when the canvas actually reaches that screen edge.
     const canvasRect = this.app.canvas.getBoundingClientRect();
     const reachesTop = canvasRect.top <= top;
     const reachesBottom = canvasRect.bottom >= window.innerHeight - bottom;
-    this.safeTop = reachesTop ? Math.ceil((top - Math.max(0, canvasRect.top)) / scale) : 0;
-    this.safeBottom = reachesBottom ? Math.ceil(bottom / scale) : 0;
+    const safeTop = reachesTop ? Math.ceil((top - Math.max(0, canvasRect.top)) / scale) : 0;
+    const safeBottom = reachesBottom ? Math.ceil(bottom / scale) : 0;
+    const changed = safeTop !== this.safeTop || safeBottom !== this.safeBottom;
+    this.safeTop = safeTop;
+    this.safeBottom = safeBottom;
+    return changed;
   }
 }
 
