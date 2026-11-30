@@ -1,11 +1,13 @@
 import { CanvasSource, Rectangle, Texture } from 'pixi.js';
 import { putTex } from '@/core/assets';
+import { mixColor } from '@/core/math';
+import { Color, TapeColors } from '@/ui/theme';
 
 /**
  * One procedural atlas for every particle shape, so the particle layer is a single draw call.
  * Shapes are evaluated per pixel from signed-distance functions: perfectly anti-aliased and flat (cut
- * paper has hard edges and no glow), white on transparent so a particle's colour comes purely from its tint. The one exception
- * is `bubble` (a thin ring, a faint film and a highlight). The atlas
+ * paper has hard edges and no glow), white on transparent so a particle's colour comes purely from its tint. The exceptions
+ * are `bubble` (a thin ring, a faint film and a highlight) and the two pieces painted in their own paper colours, `soap` and `foam`. The atlas
  * is painted at 2x and registered with resolution 2, so a cell's size in the table below is already
  * in design px.
  */
@@ -41,6 +43,9 @@ export const FX_TEX_IDS = [
   'sun',
   'tail',
   'bubble',
+  'petal',
+  'soap',
+  'foam',
   'auraDash',
   'auraBead',
   'auraReach',
@@ -74,6 +79,8 @@ interface Cell {
   paint: Painter;
   /** Optional grey level 0..1 (default 1 = white) for shapes that need internal shading. */
   shade?: Painter;
+  /** Its own colours, for a piece that a single tint cannot make (tint it cream). */
+  rgb?: Painter;
 }
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -241,6 +248,21 @@ function starN(n: number, outer: number, inner: number): number[] {
 const SPARKLE = [0, -60, 12, -12, 60, 0, 12, 12, 0, 60, -12, 12, -60, 0, -12, -12];
 const BURST = starN(9, 62, 28);
 const SUN = starN(12, 62, 40);
+
+/** The colours a soap film runs through, twice round the bubble. */
+const FILM = [TapeColors.pink.base, TapeColors.yellow.base, TapeColors.green.mark, TapeColors.sky.base, TapeColors.sky.mark, Color.paperLight];
+function iridescent(turn: number): number {
+  const u = ((turn * 2) % 1) * FILM.length;
+  const i = Math.floor(u);
+  return mixColor(FILM[i] as number, FILM[(i + 1) % FILM.length] as number, u - i);
+}
+/** The shine of a soap bubble: a bent window at the upper left, a dash beside it and a dot across. */
+function soapShine(x: number, y: number): number {
+  const d = len(x, y);
+  const a = Math.atan2(y, x) + 2.36;
+  const pane = Math.abs(d - 86) < 20 ? aa(Math.max(Math.abs(d - 86) - 13, (Math.abs(a) - 0.4) * 86)) : 0;
+  return 0.95 * Math.max(pane, aa(sdEllipse(x + 99, y - 12, 6, 13)), 0.85 * aa(len(x - 56, y - 72) - 9));
+}
 
 /** Circles whose union is the flat paper puff. */
 const PUFF: ReadonlyArray<readonly [number, number, number]> = [
@@ -479,6 +501,46 @@ const CELLS: Cell[] = [
       return Math.max(rim, film, hl);
     },
   },
+  // A soap bubble: a thin film, a rim and two crescents that run through the tapes' colours, and a window's shine. One piece, so it can sway.
+  {
+    id: 'soap',
+    w: 256,
+    h: 256,
+    ax: 0.5,
+    ay: 0.5,
+    paint: (x, y) => {
+      const d = len(x, y);
+      if (d > 124) return 0;
+      const lit = Math.cos(Math.atan2(y, x) - 0.8);
+      const low = Math.max(0, lit);
+      const high = 0.75 * Math.max(0, -lit);
+      const glow = 0.62 * Math.max(smooth(118 - 52 * low, 118, d) * smooth(0, 0.5, low), smooth(118 - 34 * high, 118, d) * smooth(0, 0.5, high));
+      const film = d < 118 ? 0.09 + 0.36 * Math.pow(d / 118, 5) : 0;
+      return Math.max(aa(Math.abs(d - 118) - 5), film, glow, soapShine(x, y));
+    },
+    rgb: (x, y) => {
+      if (soapShine(x, y) > 0.3) return Color.paperLight;
+      const d = len(x, y);
+      const hue = iridescent((Math.atan2(y, x) + Math.PI) / (2 * Math.PI) + d / 620);
+      return d > 111 ? mixColor(hue, mixColor(Color.teal, Color.tealDark, 0.4), 0.72) : hue;
+    },
+  },
+  // A puff of bath foam: white paper with a thin sky edge, shaded at the lower right, and a gleam.
+  {
+    id: 'foam',
+    w: 96,
+    h: 96,
+    ax: 0.5,
+    ay: 0.5,
+    paint: (x, y) => aa(len(x, y) - 43),
+    rgb: (x, y) => {
+      if (len(x, y) > 39.5) return mixColor(Color.teal, TapeColors.sky.base, 0.55);
+      if (len(x + 14, y + 15) < 7) return Color.paperLight;
+      return mixColor(mixColor(Color.paperLight, TapeColors.sky.mark, 0.5), TapeColors.sky.base, smooth(18, 46, len(x + 13, y + 14)) * 0.42);
+    },
+  },
+  // A blossom petal, its notched tip up.
+  { id: 'petal', w: 64, h: 96, ax: 0.5, ay: 0.5, paint: (x, y) => aa(Math.max(sdLeaf(x, y, 0, 44, 2, 0, 0, -40, 25), 9 - len(x, y + 46))) },
   // The rings a hostile aura carrier wears: all three are thin lines, white, tinted by the kind (`areas.ts`). The haste ring is a gauge of
   // twelve short strokes, the heal ring a plain line with four beads, and the reach is a faint dotted circle at the aura's real radius.
   { id: 'auraDash', w: 128, h: 128, ax: 0.5, ay: 0.5, paint: (x, y) => aa(Math.abs(len(x, y) - 55) - 3.2) * strokes(x, y, 12, 0.1, 0.62) },
@@ -544,9 +606,10 @@ function paintAtlas(): Record<FxTexId, FxTexture> {
         if (a <= 0) continue;
         const k = ((oy + j) * ATLAS_W + ox + i) * 4;
         const g = cell.shade ? Math.round(cell.shade(lx, ly) * 255) : 255;
-        data[k] = g;
-        data[k + 1] = g;
-        data[k + 2] = g;
+        const c = cell.rgb ? cell.rgb(lx, ly) : (g << 16) | (g << 8) | g;
+        data[k] = c >> 16;
+        data[k + 1] = (c >> 8) & 255;
+        data[k + 2] = c & 255;
         data[k + 3] = Math.round(clamp01(a) * 255);
       }
     }

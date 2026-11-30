@@ -1,4 +1,4 @@
-import { Container } from 'pixi.js';
+import { Container, Rectangle } from 'pixi.js';
 import { audio } from '@/audio';
 import { debugExpose } from '@/core/debug';
 import { game } from '@/core/game';
@@ -13,8 +13,8 @@ import { iapSpec } from '@/meta/data/catalog';
 import { CHEST_BULK_MAX, chestPrice, TICKET_AD_AMOUNT } from '@/meta/data/economy';
 import type { ChestKind } from '@/meta/types';
 import { iap } from '@/platform';
-import { THEME_SPRAY } from '@/view/director/defs';
 import { themeOf } from '@/view/director/palette';
+import { playTheme, themeLead } from '@/view/director/summonTheme';
 import { confirmDialog, ScrollView, SegmentTabs, toast, uiLabel, type SegmentDef } from '@/ui';
 import { refusalCue } from '@/ui/press';
 import { services, type ContentArea, type Shell, type TabScreen } from '../contract';
@@ -71,12 +71,15 @@ class ShopTab implements TabScreen {
 
   constructor(private readonly shell: Shell) {
     this.scroll = new ScrollView({ width: 720, height: 900, padding: 0, paddingBottom: 24 });
-    this.view.addChild(this.scroll, this.fxLayer);
+    this.view.addChild(this.scroll);
     for (const block of BLOCKS) {
       const root = new Container();
       this.scroll.content.addChild(root);
       this.states.push({ block, root, sig: '\u0000', shown: false, height: 0, top: 0, anchors: undefined, points: undefined });
     }
+    // Over the blocks and scrolled with them; what it draws never counts as length of the list.
+    this.fxLayer.boundsArea = new Rectangle();
+    this.scroll.content.addChild(this.fxLayer);
     this.offProfile = profile.subscribe(() => {
       this.checkNow = true;
     });
@@ -557,14 +560,16 @@ class ShopTab implements TabScreen {
   private previewFx(id: string, at: Container): void {
     if (!this.fx) this.fx = new Fx(this.fxLayer, uiTweens);
     const b = at.getBounds();
-    const p = this.view.toLocal({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+    const p = this.fxLayer.toLocal({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
     const theme = themeOf(id);
-    this.fx.summonReveal(p.x, p.y, 2, { quick: true, scale: 0.8 });
-    if (theme.count > 0) {
-      this.fx.ps.burst({ ...THEME_SPRAY, tex: theme.tex, gravity: theme.gravity }, p.x, p.y, { colors: theme.colors, count: (theme.count / 6) * 2, scale: 1.2 });
-    }
-    audio.play('summon_epic', { volume: 0.6 });
-    haptic('light');
+    playTheme(this.fx.ps, theme, p.x, p.y, 2, false, 0.8);
+    // A show that starts before the cat lands has the reveal wait for it, as in a battle.
+    uiTweens.call(themeLead(theme), () => {
+      if (!this.fx) return;
+      this.fx.summonReveal(p.x, p.y, 2, { quick: true, scale: 0.8 });
+      audio.play('summon_epic', { volume: 0.6 });
+      haptic('light');
+    });
   }
 
   private buyTicket(): void {
