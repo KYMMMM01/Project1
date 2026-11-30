@@ -1,6 +1,7 @@
 /**
  * Dev adapter: a complete mock of every platform feature, drawn with the DOM overlay in devOverlay.ts.
- * No SDK, no network request. QA switches (read from the page URL at call time):
+ * No SDK, no network request. A built game (the public web build) has no purchases at all, not even at ?debug=1: the test payment is the
+ * dev server's alone. QA switches (read from the page URL at call time):
  *   ?adfail=1   ads are unavailable          ?adfast=1   ads last 0.3 s (automated tests)
  *   ?iapfail=1  the test payment fails       ?iapcrash=1 the app "dies" right after payment, leaving a
  *                                            paid-but-ungranted order that recoverPending() must finish
@@ -31,7 +32,7 @@ function flags(): DevFlags {
 const PENDING_KEY = 'platform.dev.pendingOrders';
 const COMPLETED_KEY = 'platform.dev.completedOrders';
 
-export function createAdapter(): PlatformAdapter {
+export function createAdapter(testPayments: boolean = import.meta.env.DEV): PlatformAdapter {
   const raw = createLocalStorageBackend();
   const storage = safeStorage(raw, { maxBytes: 4_000_000, label: 'dev.localStorage' });
   const pauseSignal = new Signal();
@@ -114,8 +115,8 @@ export function createAdapter(): PlatformAdapter {
     capabilities: {
       rewardedAds: true,
       interstitialAds: true,
-      iap: true,
-      adFreePurchase: true,
+      iap: testPayments,
+      adFreePurchase: testPayments,
       leaderboard: true,
       cloudSave: false,
       usesPageVisibility: true,
@@ -152,7 +153,7 @@ export function createAdapter(): PlatformAdapter {
       },
     },
     storage,
-    iap,
+    iap: testPayments ? iap : undefined,
     identity: { userKey: async () => 'dev-user' },
     leaderboard: {
       submit: async (boardId, score) => {
