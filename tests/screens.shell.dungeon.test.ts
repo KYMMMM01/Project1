@@ -85,7 +85,7 @@ describe('the unlock of the dungeon', () => {
 
 describe('the settings test block', () => {
   it('holds gold +10,000, gems +1,000 and tickets +5 on the development platform', () => {
-    expect(testTools('dev')).toEqual(TEST_TOOLS);
+    expect(testTools('dev', true)).toEqual(TEST_TOOLS);
     expect(TEST_TOOLS).toEqual([
       { currency: 'gold', amount: 10_000 },
       { currency: 'gems', amount: 1_000 },
@@ -94,11 +94,15 @@ describe('the settings test block', () => {
   });
 
   it('is absent on every other platform: the stores and the portals never see it', () => {
-    for (const id of ['itch', 'crazygames', 'poki', 'gd', 'yt', 'toss', 'capacitor', '', 'DEV', 'development']) expect(testTools(id), id).toEqual([]);
+    for (const id of ['itch', 'crazygames', 'poki', 'gd', 'yt', 'toss', 'capacitor', '', 'DEV', 'development']) expect(testTools(id, true), id).toEqual([]);
+  });
+
+  it('is hidden from whoever opens the web build without the debug switch', () => {
+    expect(testTools('dev', false)).toEqual([]);
   });
 
   it('follows the platform this build is made for when no platform is named', () => {
-    expect(testTools()).toEqual(PLATFORM_ID === 'dev' ? TEST_TOOLS : []);
+    expect(testTools(undefined, true)).toEqual(PLATFORM_ID === 'dev' ? TEST_TOOLS : []);
   });
 
   it('flies what was granted: one currency part of that amount', () => {

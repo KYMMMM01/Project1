@@ -348,7 +348,7 @@ export async function openSettingsScreen(onChanged: () => void): Promise<void> {
       y += 80 + GAP + LABEL_OVERHANG;
     }
 
-    // At the very bottom, and only in a build for the development platform: the buttons testers use to skip the grind.
+    // At the very bottom, only in a build for the development platform opened with ?debug=1: the buttons testers use to skip the grind.
     const tools = testTools();
     if (tools.length > 0) {
       const hint = uiLabel(t('rt.sys.test.hint'), { size: 26, color: Color.inkSoft, wrap: w - SIDE * 2, align: 'left', anchorX: 0, anchorY: 0, lineHeight: 36 });

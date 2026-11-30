@@ -96,7 +96,7 @@ addStrings('ko', {
   'shop.need.gold': '골드가 {n} 모자라요. 전투에서 모아 볼까요?',
   'shop.need.goBattle': '전투하러 가기',
   'shop.need.later': '나중에',
-  'shop.need.unavailable': '이 기기에서는 보석을 살 수 없어요. 전투와 미션으로 모아 보세요.',
+  'shop.need.unavailable': '보석은 전투와 미션으로 모아 보세요.',
 
   'rewards.title': '받은 보상',
   'rewards.claim': '받기',
@@ -220,7 +220,7 @@ addStrings('en', {
   'shop.need.gold': 'You need {n} more gold. Earn some in battle?',
   'shop.need.goBattle': 'Go to battle',
   'shop.need.later': 'Later',
-  'shop.need.unavailable': 'Gems cannot be bought on this device. Earn them in battles and missions.',
+  'shop.need.unavailable': 'Earn gems in battles and missions.',
 
   'rewards.title': 'You got',
   'rewards.claim': 'Claim',

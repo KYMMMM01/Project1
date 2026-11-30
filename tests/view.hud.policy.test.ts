@@ -4,7 +4,7 @@ import { hasString } from '@/core/i18n';
 import type { TopicId } from '@/guide';
 import { revealedBy } from '@/view/hud/tutorialScript';
 import {
-  ALL_FAILS, HOLD_EVERY, HOLD_FIRST, HoldRepeater, failKeys, gaugeLevel, luckLine, nextSpeed, offerRoute, overflowLeft,
+  ALL_FAILS, HOLD_EVERY, HOLD_FIRST, HoldRepeater, failKeys, gaugeLevel, luckTop, nextSpeed, offerRoute, overflowLeft,
   paidBy, pityVisible, recommendPick, revealFlags, REVEAL_KEYS, rewardTiles, soCloseWaves, speedSteps, summonView, traitOrder,
 } from '@/view/hud/policy';
 
@@ -118,16 +118,8 @@ describe('offers', () => {
 });
 
 describe('result screen', () => {
-  it('reads summon luck as top n % or bottom n %', () => {
-    expect(luckLine(0.9)).toEqual({ kind: 'top', n: 10 });
-    expect(luckLine(0.995)).toEqual({ kind: 'top', n: 1 });
-    expect(luckLine(0.5)).toEqual({ kind: 'avg', n: 50 });
-    expect(luckLine(0.2)).toEqual({ kind: 'low', n: 20 });
-    expect(luckLine(0)).toEqual({ kind: 'low', n: 1 });
-    // A win never says the summons were unlucky; good and average luck still show.
-    expect(luckLine(0.2, true)).toBeNull();
-    expect(luckLine(0.9, true)).toEqual({ kind: 'top', n: 10 });
-    expect(luckLine(0.5, true)).toEqual({ kind: 'avg', n: 50 });
+  it('reads summon luck as top n %, from the luckiest run to the unluckiest', () => {
+    expect([1, 0.995, 0.9, 0.5, 0.45, 0.2, 0].map(luckTop)).toEqual([1, 1, 10, 50, 55, 80, 100]);
   });
 
   it('says "so close" only for a defeat within three waves of the end', () => {

@@ -1,4 +1,5 @@
-/** The test block of the settings sheet: which buttons it holds. Only the development platform shows any. Pure. */
+/** The test block of the settings sheet: which buttons it holds. Only the development platform shows any, and only with the debug switch on. */
+import { debugEnabled } from '@/core/debug';
 import { PLATFORM_ID } from '@/platform';
 import type { Bundle, CurrencyId } from '@/meta';
 
@@ -14,9 +15,12 @@ export const TEST_TOOLS: readonly TestTool[] = [
   { currency: 'tickets', amount: 5 },
 ];
 
-/** The same condition that shows the test ad and the test purchase sheet: a build for the development platform. */
-export function testTools(platformId: string = PLATFORM_ID): readonly TestTool[] {
-  return platformId === 'dev' ? TEST_TOOLS : [];
+/**
+ * A build for the development platform, opened with ?debug=1 (the dev server always counts as that): the web build's address is public, and
+ * whoever opens it plain plays without them.
+ */
+export function testTools(platformId: string = PLATFORM_ID, debug: boolean = debugEnabled()): readonly TestTool[] {
+  return platformId === 'dev' && debug ? TEST_TOOLS : [];
 }
 
 /** The bundle a tool hands out, for the currency flight. */

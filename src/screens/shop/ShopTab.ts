@@ -185,6 +185,8 @@ class ShopTab implements TabScreen {
   }
 
   jumpTo(id: ShopSectionId): void {
+    // The home's gem "+" leads here on every build: where gems are not sold, say how to earn them instead of landing on the chests without a word.
+    if (id === 'gems' && !iap.isAvailable()) toast(t('shop.need.unavailable'), 'warning');
     // The list scrolls past the sections in between: the highlight stays on the one asked for until it arrives.
     this.spyResume = game.time + 0.75;
     let top: number | null = null;

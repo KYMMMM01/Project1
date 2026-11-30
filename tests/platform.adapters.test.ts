@@ -8,6 +8,8 @@ import { createAdapter as createYt } from '@/platform/adapters/yt';
 import { createAdapter as createToss } from '@/platform/adapters/toss';
 import { createAdapter as createCap } from '@/platform/adapters/capacitor';
 import { createAdapter as createItch } from '@/platform/adapters/itch';
+import { createAdapter as createDev } from '@/platform/adapters/dev';
+import { IapService } from '@/platform/iapService';
 
 type G = Record<string, unknown>;
 const g = globalThis as unknown as G;
@@ -32,6 +34,38 @@ describe('itch', () => {
     expect(a.ads.isAvailable('rewarded', 'revive')).toBe(false);
     expect(await a.ads.show('rewarded', 'revive')).toMatchObject({ shown: false });
     expect(a.iap).toBeUndefined();
+  });
+});
+
+describe('dev (the public web build and the dev server)', () => {
+  it('sells nothing in a built game: no payment, no order to finish, nothing to restore', async () => {
+    const a = createDev(false);
+    expect(a.capabilities).toMatchObject({ rewardedAds: true, iap: false, adFreePurchase: false });
+    expect(a.iap).toBeUndefined();
+    const handler = vi.fn(async () => undefined);
+    const shop = new IapService({ getAdapter: () => a } as unknown as ConstructorParameters<typeof IapService>[0]);
+    shop.setGrantHandler(handler);
+    expect(shop.isAvailable()).toBe(false);
+    expect(await shop.restorePurchases()).toMatchObject({ ok: false, reason: 'unavailable' });
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('decides by the build alone: no address opens the payment in a built game', () => {
+    vi.stubEnv('DEV', false);
+    for (const search of ['', '?debug=1', '?debug=1&iapcrash=1&scene=lab']) {
+      vi.stubGlobal('location', { search });
+      expect(createDev().iap, search).toBeUndefined();
+      expect(createDev().capabilities.iap, search).toBe(false);
+    }
+    vi.unstubAllGlobals();
+    vi.stubEnv('DEV', true);
+    expect(createDev().iap).toBeDefined();
+  });
+
+  it('keeps the test payment on the dev server', () => {
+    const a = createDev(true);
+    expect(a.capabilities.iap).toBe(true);
+    expect(a.iap).toBeDefined();
   });
 });
 

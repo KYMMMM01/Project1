@@ -144,6 +144,9 @@ While a bridge is missing the adapter reports ads and purchases as unavailable a
 
 ## Dev mock (`VITE_PLATFORM=dev`)
 
+The test payment exists on the dev server only. A built game (the public web build) sells nothing, with or without `?debug=1`: `capabilities.iap`
+is false and there is no `iap`, so the shop, the pass, the promo card and the settings hide everything sold for money.
+
 DOM overlay above the canvas (not Pixi): rewarded ad card with a 5 s bar, then "보상 받기"; "닫기 (보상
 없음)" during the countdown; interstitial 3 s; purchase bottom sheet. Popups open in 240 ms and close in
 140 ms (research 03 U-05/U-06), buttons are at least 44 CSS px and 96 design units tall, Escape closes

@@ -64,7 +64,6 @@ describe('hud strings', () => {
       const keys: string[] = [];
       for (const m of SHAKE_MODES) keys.push(`hud.set.shake.${m}`);
       for (const m of ['full', 'brief', 'off']) keys.push(`hud.set.numbers.${m}`);
-      for (const m of ['top', 'low', 'avg']) keys.push(`hud.res.luck.${m}`);
       for (const m of ['wooden', 'silver', 'gold']) keys.push(`hud.res.chest.${m}`);
       for (const m of ['gold', 'xp', 'gems', 'tickets', 'cosmetic']) keys.push(`hud.res.r.${m}`);
       for (const key of keys) expect(hasString(key), `${lang}: ${key}`).toBe(true);
