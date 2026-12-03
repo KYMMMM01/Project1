@@ -143,7 +143,7 @@ export interface IapServiceDeps {
   lang?: () => Lang;
   /** Build channel (VITE_PLATFORM), for catalogue price checks. */
   channel?: string;
-  /** A purchase sheet open longer than this settles 'failed' and is left to the next sync. Default 5 min. */
+  /** A purchase sheet open longer than this in the foreground settles 'failed' and is left to the next sync. Default 5 min. */
   purchaseWatchdogMs?: number;
   /** Timeout for each platform call during a sync. Default 8 s. */
   callTimeoutMs?: number;
@@ -310,7 +310,7 @@ export class IapService {
           info,
         ),
       );
-      outcome = await settleWithin<IapOutcome>(attempt, this.purchaseWatchdogMs, 'failed');
+      outcome = await this.watchForeground(attempt, adapter);
     } finally {
       lease.release();
     }
@@ -324,6 +324,30 @@ export class IapService {
     // A payment that lands after the watchdog is still granted (onPaid stays live); anything the
     // platform keeps pending is finished by the next sync (boot, resume, restorePurchases()).
     return outcome;
+  }
+
+  /**
+   * Settles 'failed' only after purchaseWatchdogMs of unbroken foreground: while the app is in the background (a bank or card app
+   * confirming the payment, or a store sheet that pauses the app) the watch starts over, so a slow payment is not reported as failed.
+   */
+  private watchForeground(attempt: Promise<IapOutcome>, adapter: PlatformAdapter): Promise<IapOutcome> {
+    return new Promise<IapOutcome>((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const arm = (): void => {
+        clearTimeout(timer);
+        timer = setTimeout(() => done('failed'), this.purchaseWatchdogMs);
+      };
+      const offPause = adapter.lifecycle.onPause(() => clearTimeout(timer));
+      const offResume = adapter.lifecycle.onResume(arm);
+      const done = (o: IapOutcome): void => {
+        clearTimeout(timer);
+        offPause();
+        offResume();
+        resolve(o);
+      };
+      arm();
+      attempt.then(done, () => done('failed'));
+    });
   }
 
   // ----- sync with the platform ------------------------------------------------------------
@@ -387,28 +411,7 @@ export class IapService {
     }
     this.syncDeferred = false;
 
-    const pending = await settleWithin<PendingOrder[] | null>(
-      Promise.resolve().then(() => iap.pendingOrders()),
-      this.callTimeoutMs,
-      null,
-    );
-    if (pending === null) {
-      summary.ok = false;
-      summary.reason = 'failed';
-    } else {
-      for (const o of pending) {
-        if (!o || typeof o.orderId !== 'string' || typeof o.productId !== 'string') continue;
-        const known = this.hasGranted(o.orderId);
-        if (!(await this.grantOnce(o.productId, o.orderId, 'pending'))) {
-          summary.ok = false;
-          continue;
-        }
-        await settleWithin(Promise.resolve().then(() => iap.complete(o.orderId)), this.callTimeoutMs, undefined);
-        summary.finished++;
-        if (!known) summary.granted++;
-        this.deps.analytics.track('iap_result', { product: o.productId, outcome: 'recovered', order: o.orderId });
-      }
-    }
+    await this.pendingPass(iap, summary);
     if (!full) return summary;
 
     if (iap.completedOrders) {
@@ -437,12 +440,41 @@ export class IapService {
           else if (r === 'deferred') summary.ok = false;
         }
       }
+      // The listing above refreshed the store's records: a purchase this device started that the first pass could not see yet (the
+      // adapter leaves such orders out of the listing, see capacitor.ts) is granted now as pending, in full.
+      await this.pendingPass(iap, summary);
     }
     if (iap.refundedOrders) await this.checkRefunds(iap.refundedOrders.bind(iap), summary);
     if (summary.granted > 0 || summary.revoked > 0) {
       this.deps.analytics.track('iap_result', { outcome: 'restore', granted: summary.granted, revoked: summary.revoked });
     }
     return summary;
+  }
+
+  /** Grant and complete what the platform lists as paid but not finished. */
+  private async pendingPass(iap: NonNullable<PlatformAdapter['iap']>, summary: RestoreSummary): Promise<void> {
+    const pending = await settleWithin<PendingOrder[] | null>(
+      Promise.resolve().then(() => iap.pendingOrders()),
+      this.callTimeoutMs,
+      null,
+    );
+    if (pending === null) {
+      summary.ok = false;
+      summary.reason = 'failed';
+    } else {
+      for (const o of pending) {
+        if (!o || typeof o.orderId !== 'string' || typeof o.productId !== 'string') continue;
+        const known = this.hasGranted(o.orderId);
+        if (!(await this.grantOnce(o.productId, o.orderId, 'pending'))) {
+          summary.ok = false;
+          continue;
+        }
+        await settleWithin(Promise.resolve().then(() => iap.complete(o.orderId)), this.callTimeoutMs, undefined);
+        summary.finished++;
+        if (!known) summary.granted++;
+        this.deps.analytics.track('iap_result', { product: o.productId, outcome: 'recovered', order: o.orderId });
+      }
+    }
   }
 
   /**

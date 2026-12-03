@@ -124,7 +124,10 @@ export interface CapApp {
     event: 'appStateChange',
     cb: (state: { isActive: boolean }) => void,
   ): Promise<CapListenerHandle> | CapListenerHandle;
+  addListener(event: 'backButton', cb: (state: { canGoBack: boolean }) => void): Promise<CapListenerHandle> | CapListenerHandle;
   exitApp?(): Promise<void>;
+  /** Android: moveTaskToBack, what Back does on Android's own home screen. */
+  minimizeApp?(): Promise<void>;
 }
 
 /** RevenueCat's CustomerInfo: only `nonSubscriptionTransactions` is used (14.x: transactionIdentifier, productIdentifier). */
