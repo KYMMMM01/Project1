@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TossBridge, TossShowAdEvent, CapacitorPlugins } from '@/platform/bridges';
+import type { CapApp, TossBridge, TossShowAdEvent, CapacitorPlugins } from '@/platform/bridges';
 import { registerCapacitorPlugins, registerTossBridge } from '@/platform/bridges';
 import { createAdapter as createCrazy } from '@/platform/adapters/crazygames';
 import { createAdapter as createPoki } from '@/platform/adapters/poki';
@@ -896,11 +896,11 @@ describe('Capacitor (plugins)', () => {
     let appCb: ((s: { isActive: boolean }) => void) | undefined;
     const { a, t } = await ready((x) => {
       x.p.App = {
-        addListener: (_e, cb) => {
-          appCb = cb;
+        addListener: (e: string, cb: unknown) => {
+          if (e === 'appStateChange') appCb = cb as typeof appCb;
           return { remove: () => undefined };
         },
-      };
+      } as unknown as CapApp;
     });
     // `ready` registered the App plugin before init, so the listener is wired already
     await a.storage.set('k', 'v');
@@ -914,6 +914,29 @@ describe('Capacitor (plugins)', () => {
     appCb?.({ isActive: true });
     expect(seen).toEqual(['pause', 'resume']);
     expect(t.p.Preferences).toBeDefined();
+  });
+
+  it('Back goes back while the page holds history (a popup, a battle) and puts the app away where it holds none (title, home)', async () => {
+    let backCb: ((s: { canGoBack: boolean }) => void) | undefined;
+    const minimizeApp = vi.fn(async () => undefined);
+    await ready((x) => {
+      x.p.App = {
+        addListener: (e: string, cb: unknown) => {
+          if (e === 'backButton') backCb = cb as typeof backCb;
+          return { remove: () => undefined };
+        },
+        minimizeApp,
+      } as unknown as CapApp;
+    });
+    const back = vi.fn();
+    vi.stubGlobal('window', { history: { back } });
+    backCb?.({ canGoBack: true });
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(minimizeApp).not.toHaveBeenCalled();
+    backCb?.({ canGoBack: false });
+    expect(minimizeApp).toHaveBeenCalledTimes(1);
+    expect(back).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
   });
 
   it('purchase maps the store transaction to the order id; cancel and failure are distinguished', async () => {
@@ -1004,6 +1027,45 @@ describe('Capacitor (plugins)', () => {
     await b.init();
     expect(await b.iap!.pendingOrders()).toEqual([]);
     expect(t.p.Preferences).toBeDefined();
+  });
+
+  it('restore leaves out a purchase on record for the pending check, and a cancelled retry keeps the earlier pending record', async () => {
+    vi.stubEnv('VITE_REVENUECAT_API_KEY', 'goog_test');
+    vi.setSystemTime(new Date('2026-11-11T10:00:00Z'));
+    const tx: Array<{ transactionIdentifier: string; productIdentifier: string; purchaseDate: string }> = [
+      { transactionIdentifier: 'old-1', productIdentifier: 'gems_680', purchaseDate: '2026-11-01T09:00:00Z' },
+    ];
+    const purchases = {
+      configure: vi.fn(async () => undefined),
+      getProducts: vi.fn(async (o: { productIdentifiers: string[] }) => ({
+        products: o.productIdentifiers.map((id) => ({ identifier: id, priceString: '₩9,900' })),
+      })),
+      purchaseStoreProduct: vi.fn(async () => {
+        throw { code: '20', userCancelled: false, message: 'The payment is pending.' };
+      }),
+      // getCustomerInfo lags: it never sees the new transaction, only the restore does
+      getCustomerInfo: vi.fn(async () => ({ customerInfo: { nonSubscriptionTransactions: tx.slice(0, 1) } })),
+      restorePurchases: vi.fn(async () => ({ customerInfo: { nonSubscriptionTransactions: tx } })),
+    };
+    const { a } = await ready((x) => (x.p.Purchases = purchases));
+    expect(await a.iap!.purchase('gems_680', async () => true)).toBe('failed'); // Play keeps it pending
+    vi.setSystemTime(new Date('2026-11-11T10:20:00Z'));
+    // the player tries again and cancels: the earlier attempt stays on record
+    purchases.purchaseStoreProduct.mockRejectedValueOnce({ code: '1', userCancelled: true, message: 'Purchase was cancelled.' });
+    expect(await a.iap!.purchase('gems_680', async () => true)).toBe('cancelled');
+    // an error with a code is what its code says, even when its message mentions a cancel
+    purchases.purchaseStoreProduct.mockRejectedValueOnce({ code: '6', message: 'Cancelled by the store: network' });
+    expect(await a.iap!.purchase('gems_680', async () => true)).toBe('failed');
+    tx.push({ transactionIdentifier: 'new-1', productIdentifier: 'gems_680', purchaseDate: '2026-11-11T10:03:00Z' });
+    expect(await a.iap!.completedOrders!()).toEqual([{ orderId: 'old-1', productId: 'gems_680', status: 'completed' }]);
+    // once a pending check sees it (after the restore refreshed RevenueCat) it is offered as pending and then crossed out
+    purchases.getCustomerInfo.mockResolvedValueOnce({ customerInfo: { nonSubscriptionTransactions: tx } });
+    expect(await a.iap!.pendingOrders()).toEqual([{ orderId: 'new-1', productId: 'gems_680' }]);
+    await a.iap!.complete('new-1');
+    expect(await a.iap!.completedOrders!()).toEqual([
+      { orderId: 'old-1', productId: 'gems_680', status: 'completed' },
+      { orderId: 'new-1', productId: 'gems_680', status: 'completed' },
+    ]);
   });
 
   it('a granted purchase crosses its record out; a cancelled one leaves none', async () => {

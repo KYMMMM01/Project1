@@ -244,6 +244,14 @@ export function createAdapter(): PlatformAdapter {
       return {};
     }
   }
+  /** The product of a transaction made by an attempt on record (not an older purchase of the same product), else undefined. */
+  function intentProduct(t: NonNullable<CapCustomerInfo['nonSubscriptionTransactions']>[number], intents: Record<string, number>): string | undefined {
+    const productId = t.productIdentifier ?? t.productId;
+    const since = productId === undefined ? undefined : intents[productId];
+    if (since === undefined) return undefined;
+    const at = Date.parse(t.purchaseDate ?? '');
+    return Number.isFinite(at) && at < since - INTENT_SKEW_MS ? undefined : productId;
+  }
   async function writeIntent(productId: string, at: number | null): Promise<void> {
     const intents = await readIntents();
     if (at === null) delete intents[productId];
@@ -264,11 +272,14 @@ export function createAdapter(): PlatformAdapter {
     async purchase(productId, onPaid): Promise<IapOutcome> {
       const P = (await purchases())?.P;
       if (!P) return 'unavailable';
+      let earlier: number | undefined;
       try {
         const { products } = await P.getProducts({ productIdentifiers: [productId], type: ONE_TIME });
         const product = products.find((p) => p.identifier === productId);
         if (!product) return 'failed';
-        await writeIntent(productId, Date.now());
+        // An earlier attempt still on record (a payment Play keeps pending) stays on record: its older start covers this one too.
+        earlier = (await readIntents())[productId];
+        await writeIntent(productId, earlier ?? Date.now());
         const res = await P.purchaseStoreProduct({ product });
         // The store transaction id is the order id. (Fallback id is NOT idempotent across restarts.)
         const orderId = res.transaction?.transactionIdentifier ?? `${productId}:${Date.now()}`;
@@ -278,9 +289,12 @@ export function createAdapter(): PlatformAdapter {
         return granted ? 'purchased' : 'failed';
       } catch (e) {
         const err = e as { userCancelled?: unknown; code?: unknown } | null;
-        const cancelled = err?.userCancelled === true || err?.code === CANCELLED || /cancel/i.test(errorMessage(e));
+        // The message is read only when the plugin gave no code: a coded error is what its code says.
+        const cancelled =
+          err?.userCancelled === true || err?.code === CANCELLED || (err?.code === undefined && /cancel/i.test(errorMessage(e)));
         // Any other failure (a payment Play keeps pending is code '20') keeps the record: money may still change hands.
-        if (cancelled) await writeIntent(productId, null);
+        // A cancelled attempt takes away only its own record, never that of an earlier attempt still pending.
+        if (cancelled && earlier === undefined) await writeIntent(productId, null);
         return cancelled ? 'cancelled' : 'failed';
       }
     },
@@ -295,25 +309,25 @@ export function createAdapter(): PlatformAdapter {
       const out: PendingOrder[] = [];
       for (const t of info.nonSubscriptionTransactions ?? []) {
         const orderId = t.transactionIdentifier ?? t.transactionId;
-        const productId = t.productIdentifier ?? t.productId;
-        const since = productId === undefined ? undefined : intents[productId];
-        if (!orderId || !productId || since === undefined) continue;
-        const at = Date.parse(t.purchaseDate ?? '');
-        if (Number.isFinite(at) && at < since - INTENT_SKEW_MS) continue;
+        const productId = intentProduct(t, intents);
+        if (!orderId || !productId) continue;
         pendingProduct.set(orderId, productId);
         out.push({ orderId, productId });
       }
       return out;
     },
+    // A transaction of an attempt on record is left out: restore would give a consumable nothing (meta/profile.ts), and the sync's
+    // pending pass that follows this listing grants it in full (getCustomerInfo can lag behind the store until a restore has run).
     async completedOrders(): Promise<OrderRecord[]> {
       const P = (await purchases())?.P;
       if (!P) return [];
       const info = customerInfo(await P.restorePurchases());
+      const intents = await readIntents();
       const out: OrderRecord[] = [];
       for (const t of info.nonSubscriptionTransactions ?? []) {
         const orderId = t.transactionIdentifier ?? t.transactionId;
         const productId = t.productIdentifier ?? t.productId;
-        if (orderId && productId) out.push({ orderId, productId, status: 'completed' });
+        if (orderId && productId && intentProduct(t, intents) === undefined) out.push({ orderId, productId, status: 'completed' });
       }
       return out;
     },
@@ -379,6 +393,14 @@ export function createAdapter(): PlatformAdapter {
             isActive ? resumeSignal.emit() : pauseSignal.emit(),
           );
           if (h) permanent.push(h);
+          // With no listener the plugin swallows Back where the page has no history (the title, the home screen) and nothing happens.
+          // The page has history exactly while something can take Back (ui/backGesture.ts: a popup, a page, a battle); elsewhere Back
+          // puts the app away as Android does for its own apps, and the game is as it was when the player comes back.
+          const back = await App.addListener('backButton', ({ canGoBack }) => {
+            if (canGoBack) window.history.back();
+            else void App.minimizeApp?.().catch(() => undefined);
+          });
+          if (back) permanent.push(back);
         } catch {
           /* no app lifecycle plugin */
         }

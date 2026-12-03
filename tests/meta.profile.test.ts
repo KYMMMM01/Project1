@@ -329,6 +329,21 @@ describe('runs', () => {
     expect(after.profile.pendingRun).toBeNull();
     expect(await after.profile.settlePendingRun()).toEqual({ ok: false, error: 'nothing_to_claim' });
   });
+
+  it('a run the app was killed in before any wave was cleared pays nothing and does not count, like a quit from the pause menu', async () => {
+    const rig = await createTestProfile();
+    await playRun(rig);
+    expect((await rig.profile.prepareRun({ mode: 'chapter', chapter: 1, stake: 1 })).ok).toBe(true);
+    await rig.profile.saveSnapshot({ simVersion: 1, wave: 1, data: 'abc' });
+
+    const after = await createTestProfile({ keepStorage: true, start: at(2026, 10, 6, 10) });
+    const look = () => ({ gold: after.profile.data.gold, xp: after.profile.data.accountXp, runs: after.profile.data.stats.runs, piggy: after.profile.data.piggy.gems });
+    const before = look();
+    const r = await after.profile.settlePendingRun();
+    expect(r.ok && r.value).toMatchObject({ wavesCleared: 0, gold: 0, xp: 0 });
+    expect(look()).toEqual(before);
+    expect(after.profile.pendingRun).toBeNull();
+  });
 });
 
 describe('purchases', () => {

@@ -8,6 +8,7 @@ import {
   type IapLedger,
   type IapLedgerStore,
 } from '@/platform/iapService';
+import { Signal } from '@/platform/util';
 import { fakeAdapter, makeIap, makePauser } from './platformHelpers';
 
 beforeEach(() => {
@@ -147,6 +148,33 @@ describe('IapService.purchase', () => {
     expect(w.calls).toHaveLength(1);
   });
 
+  it('time in the background (a bank app confirming the payment) does not count toward the watchdog', async () => {
+    const t = makeIap({ purchaseWatchdogMs: 1000 });
+    const pause = new Signal();
+    const resume = new Signal();
+    Object.assign(t.fake.adapter.lifecycle, { onPause: (cb: () => void) => pause.on(cb), onResume: (cb: () => void) => resume.on(cb) });
+    const w = wallet();
+    t.iap.setGrantHandler(w.handler);
+    let pay!: () => void;
+    t.fake.state.purchase = (onPaid, productId) =>
+      new Promise((resolve) => {
+        pay = () => void onPaid(`slow-${productId}`).then((ok) => resolve(ok ? 'purchased' : 'failed'));
+      });
+    let outcome: string | undefined;
+    void t.iap.purchase('gems_80').then((o) => (outcome = o));
+    await vi.advanceTimersByTimeAsync(600);
+    pause.emit();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(outcome).toBeUndefined();
+    resume.emit(); // back in the game: a full watch starts again
+    await vi.advanceTimersByTimeAsync(900);
+    expect(outcome).toBeUndefined();
+    pay();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(outcome).toBe('purchased');
+    expect(w.calls).toHaveLength(1);
+  });
+
   it('refuses to claim success when the adapter never reported an order', async () => {
     const t = makeIap();
     const w = wallet();
@@ -203,6 +231,21 @@ describe('IapService: exactly-once grants', () => {
     expect(await pay('order-1')).toBe(true); // already granted: no handler call
     expect(w.calls).toHaveLength(1);
     expect(w.gems()).toBe(80);
+  });
+
+  it('an order the store shows only once the restore listing has refreshed it is granted as pending, in full', async () => {
+    const t = makeIap();
+    const w = wallet();
+    t.iap.setGrantHandler(w.handler);
+    // The first pending check reads a stale record; the restore call brings the paid order in (the adapter keeps it out of the listing).
+    t.fake.adapter.iap!.completedOrders = async () => {
+      t.fake.state.pending.push({ orderId: 'late-9', productId: 'gems_80' });
+      return [];
+    };
+    const r = await t.iap.restorePurchases();
+    expect(r).toMatchObject({ ok: true, granted: 1, finished: 1 });
+    expect(w.calls).toEqual([{ productId: 'gems_80', orderId: 'late-9', replay: false, source: 'pending' }]);
+    expect(t.fake.state.completed).toEqual(['late-9']);
   });
 
   it('crash between payment and grant: the next boot grants the pending order once', async () => {

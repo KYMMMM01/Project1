@@ -194,6 +194,34 @@ describe('cloud save after a sign-in', () => {
     cloud.signedOut();
     expect(cloud.settled).toBe(false);
   });
+
+  it('two phones on one account: a write behind the player never covers what the other phone wrote since; the next sync asks', async () => {
+    const profile = await played(100);
+    const c = rig({ answer: 'cloud' });
+    const cloud = new CloudSave(profile, c.deps);
+    expect(await cloud.syncAfterSignIn()).toBe('uploaded');
+    // the other phone plays on and writes its copy while this one sits in the background
+    const other = await played(900);
+    c.slot.text = payload('phone-a', other.data, NOW);
+    profile.data.gems = 101;
+    expect(await cloud.upload()).toBe(false);
+    expect(upGems(c.slot)).toBe(900);
+    expect(cloud.settled).toBe(false);
+    // the sync that follows shows both copies, and here the player takes the other phone's
+    expect(await cloud.syncAfterSignIn()).toBe('adopted');
+    expect(c.asked).toHaveLength(1);
+    expect(profile.data.gems).toBe(900);
+    // a read that fails writes nothing either
+    const net: { loadFails?: boolean } = {};
+    const off = rig(net);
+    const offProfile = await played(5);
+    const offCloud = new CloudSave(offProfile, off.deps);
+    expect(await offCloud.syncAfterSignIn()).toBe('uploaded');
+    net.loadFails = true;
+    offProfile.data.gems = 6;
+    expect(await offCloud.upload()).toBe(false);
+    expect(off.slot.writes).toBe(1);
+  });
 });
 
 describe('endless record and the rankings', () => {

@@ -12,6 +12,8 @@
  *   another device's copy, this profile fresh                => the cloud copy replaces it (a new phone);
  *   another device's copy without progress                   => this device's profile goes up;
  *   another device's copy, both with progress                => the player chooses, seeing both.
+ * A write behind the player first reads the cloud copy: one another device wrote since (two phones on one account) is never written over;
+ * the session goes back to unsettled, and the next sync shows the choice.
  * Closing the choice (Back, Escape) decides nothing: the sync stays open and is tried again at the next resume. A replaced profile is
  * merged like a code import (purchases never granted twice, refunds kept, purchases made here granted again on it) and the game restarts
  * on it. While a run is being played the sync waits for it to end.
@@ -156,7 +158,20 @@ export class CloudSave {
       const data = this.profile.cloudData();
       const key = JSON.stringify(data, (k, v: unknown) => (k === 'lastSeenAt' ? undefined : v));
       if (!force && key === this.lastWritten) return true;
-      const payload: CloudPayload = { v: FORMAT, device: await this.deps.deviceId(), savedAt: this.deps.now(), data };
+      const device = await this.deps.deviceId();
+      if (!force) {
+        let cloud: CloudPayload | 'newer' | null;
+        try {
+          cloud = parse(await this.deps.load());
+        } catch {
+          return false;
+        }
+        if (cloud === 'newer' || (cloud !== null && cloud.device !== device)) {
+          this.synced = false;
+          return false;
+        }
+      }
+      const payload: CloudPayload = { v: FORMAT, device, savedAt: this.deps.now(), data };
       const ok = await this.deps.save(JSON.stringify(payload));
       if (ok) this.lastWritten = key;
       return ok;

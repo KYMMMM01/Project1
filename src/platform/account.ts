@@ -139,8 +139,9 @@ export const account = {
 
   /**
    * Deletes the account and its cloud data (Google Play's account deletion rule). Google asks for the account once more first (Firebase
-   * only deletes after a recent sign-in). The cloud save goes first, while the rules still let this user remove it; the server's deletion
-   * trigger then removes the ranking records. The copy on this device stays (Settings' reset clears it).
+   * only deletes after a recent sign-in). Only the account is deleted here: the server's deletion trigger (onUserDeleted) removes the
+   * cloud save and the ranking records, so a failure leaves everything as it was, never a save gone with the account still there.
+   * The copy on this device stays (Settings' reset clears it).
    */
   async deleteAccount(): Promise<'deleted' | 'cancelled' | 'failed'> {
     const k = await firebase();
@@ -154,7 +155,6 @@ export const account = {
       } else {
         await k.authMod.reauthenticateWithPopup(u, new k.authMod.GoogleAuthProvider());
       }
-      await k.dbMod.deleteDoc(k.dbMod.doc(k.db, 'users', u.uid));
       await k.authMod.deleteUser(u);
       if (native()) {
         const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');

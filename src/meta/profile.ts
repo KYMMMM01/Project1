@@ -236,13 +236,14 @@ export class Profile extends RoutineProfile {
     await this.flush();
   }
 
-  /** Pay the interrupted run as a defeat at its last stored wave. */
+  /** Pay the interrupted run as a defeat at its last stored wave. One that cleared no wave pays nothing, like a quit from the pause menu. */
   async settlePendingRun(): Promise<Result<RunReward>> {
     const p = this.data.pending;
     if (!p) return fail('nothing_to_claim');
     // The simulated time stored with the last wave start: a record settled with 0 seconds would be refused by the rankings as too fast.
     const time = p.snapshot ? (parseSnapshot(p.snapshot)?.time ?? 0) : 0;
-    return this.finishRun(interruptedStats(p.init, Math.max(0, (p.snapshot?.wave ?? 1) - 1), time));
+    const cleared = Math.max(0, (p.snapshot?.wave ?? 1) - 1);
+    return this.finishRun(interruptedStats(p.init, cleared, time), { abandoned: cleared === 0 });
   }
 
   /**
