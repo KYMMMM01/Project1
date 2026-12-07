@@ -14,11 +14,12 @@ export const GOLD_DUNGEON_WAVES = 8;
 
 /**
  * The chest's health at tier 1; a tier multiplies it by its chapter's health multiple like any other enemy (`CHAPTER_HP_MULT`). For
- * scale: a tier-1 cucumber of the last wave has 209, and the chapter-1 boss has 1,431 x 1.18 = 1,688 at the same wave, with a clock of 50 s.
+ * scale: a tier-1 cucumber of the last wave has 209, and the chapter-1 boss has 1,431 x 1.18 = 1,688 at the same wave, with a clock of 55 s.
  */
 export const GOLD_DUNGEON_BOSS_HP = 600;
 /**
- * The chest's time limit, seconds: generous, the longest a boss has (BOSS_LIMITS goes 50 / 55 / 60). A boss cannot be melted in less than
+ * The chest's time limit, seconds: generous, as long as the middle boss's (BOSS_LIMITS goes 55 / 60 / 65; it was the longest until the limits grew by 5 s on
+ * 2026-12-07). A boss cannot be melted in less than
  * `BOSS_MIN_KILL` of its limit (balance.ts: 27 s of these 60), so the limit is also what keeps the chest on the field long enough to be a moment.
  */
 export const GOLD_DUNGEON_BOSS_LIMIT = 60;
