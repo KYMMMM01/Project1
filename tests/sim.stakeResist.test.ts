@@ -76,7 +76,7 @@ describe('stake rules: the control numbers are derived from two steps', () => {
 
   it('leaves every other rule of a level as it was', () => {
     expect(stakeRules(3)).toMatchObject({ enemyCapCut: 18, actPurr: 1, summonCostMult: 1.1, bossTimeCut: 0, relicChoices: 3, freeRerolls: 1, specialHpMult: 1 });
-    expect(stakeRules(5)).toMatchObject({ enemyCapCut: 18, actPurr: 1, summonCostMult: 1.1, bossTimeCut: 13, relicChoices: 2, freeRerolls: 0, specialHpMult: 1.4 });
+    expect(stakeRules(5)).toMatchObject({ enemyCapCut: 18, actPurr: 1, summonCostMult: 1.1, bossTimeCut: 18, relicChoices: 2, freeRerolls: 0, specialHpMult: 1.4 });
   });
 });
 

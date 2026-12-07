@@ -114,7 +114,7 @@ describe('elite and boss waves', () => {
     const offers = record(sim, 'relicOffer');
     const t0 = sim.time;
     expect(sim.waveKind).toBe('elite');
-    expect(sim.waveDuration).toBe(40);
+    expect(sim.waveDuration).toBe(45);
     expect(sim.boss).toBeNull();
     advance(sim, 0.9);
     expect(sim.boss).toBeNull();
@@ -148,7 +148,7 @@ describe('elite and boss waves', () => {
     const sim = newSim();
     enter(sim, 8);
     expect(sim.waveKind).toBe('boss');
-    expect(sim.waveDuration).toBe(50);
+    expect(sim.waveDuration).toBe(55);
     advance(sim, 1.1);
     expect(sim.boss!.id).toBe('boss_vacuum');
     const deaths = record(sim, 'enemyDie');
@@ -161,13 +161,13 @@ describe('elite and boss waves', () => {
     const glass = newSim();
     gainRelic(glass, 'hourglass');
     enter(glass, 4);
-    expect(glass.waveDuration).toBe(55);
+    expect(glass.waveDuration).toBe(60);
     const hard = newSim({ stake: 4 });
     enter(hard, 8);
     expect(hard.waveDuration).toBe(37);
     const trained = newSim({ loadout: { unitLevels: {}, training: { boss_time: 7 }, relicPool: [] } });
     enter(trained, 12);
-    expect(trained.waveDuration).toBe(45 + 7);
+    expect(trained.waveDuration).toBe(50 + 7);
   });
 
   it('gives the boss the chapter multiplier and +40% at stake 5, and caps its damage taken per second', () => {
@@ -203,7 +203,7 @@ describe('elite and boss waves', () => {
     sim.boss!.hp = 1e12;
     sim.boss!.maxHp = 1e12;
     const defeats = record(sim, 'defeat');
-    advance(sim, 49);
+    advance(sim, 54);
     expect(sim.phase).toBe('wave');
     advance(sim, 1.5);
     expect(sim.phase).toBe('lost');
@@ -520,7 +520,7 @@ describe('revive', () => {
     advance(sim, 1.1);
     sim.boss!.hp = 1e12;
     sim.boss!.maxHp = 1e12;
-    advance(sim, 50.5);
+    advance(sim, 55.5);
     expect(sim.phase).toBe('lost');
     const duration = sim.waveDuration;
     expect(sim.revive()).toBeNull();

@@ -1196,14 +1196,14 @@ describe('the shove', () => {
 
 /** Fingerprints of eight seeded bot runs taken on the tree BEFORE the skills existed (events in order, then end state and random streams). */
 const BEFORE: Array<{ policy: 'synergy' | 'merge' | 'random'; seed: number; chapter: number; level: number; hash: string; events: number; wave: number; time: number; end: string }> = [
-  { policy: 'synergy', seed: 10007, chapter: 1, level: 1, hash: '35670687', events: 25668, wave: 24, time: 476.567, end: '5d6bc307' },
-  { policy: 'synergy', seed: 17926, chapter: 1, level: 1, hash: '283f28e3', events: 20232, wave: 24, time: 464.15, end: '9923729f' },
-  { policy: 'merge', seed: 25845, chapter: 1, level: 1, hash: '64a4db21', events: 17736, wave: 24, time: 520.883, end: 'a691be76' },
-  { policy: 'synergy', seed: 33764, chapter: 3, level: 3, hash: 'c9f93425', events: 14427, wave: 24, time: 435.383, end: '8b5570ca' },
-  { policy: 'merge', seed: 41683, chapter: 2, level: 2, hash: '2ef3782c', events: 24790, wave: 24, time: 489.083, end: '12de53ef' },
-  { policy: 'synergy', seed: 49602, chapter: 5, level: 6, hash: 'f4ed90bb', events: 20194, wave: 24, time: 446.817, end: '6e31b708' },
-  { policy: 'random', seed: 57521, chapter: 1, level: 1, hash: '54f88d3c', events: 20552, wave: 16, time: 355.117, end: '3179f535' },
-  { policy: 'synergy', seed: 65440, chapter: 4, level: 4, hash: 'e50406f1', events: 1373, wave: 4, time: 89.033, end: 'e6abe291' },
+  { policy: 'synergy', seed: 10007, chapter: 1, level: 1, hash: '703f496d', events: 24531, wave: 24, time: 481.833, end: '4b242bfa' },
+  { policy: 'synergy', seed: 17926, chapter: 1, level: 1, hash: '1d667745', events: 18162, wave: 24, time: 454.767, end: '6ea2bd55' },
+  { policy: 'merge', seed: 25845, chapter: 1, level: 1, hash: '5cc4f19c', events: 22087, wave: 24, time: 555.2, end: 'e8c3b505' },
+  { policy: 'synergy', seed: 33764, chapter: 3, level: 3, hash: '8784ef8', events: 14169, wave: 24, time: 453, end: '818b091a' },
+  { policy: 'merge', seed: 41683, chapter: 2, level: 2, hash: 'd42cb686', events: 25455, wave: 24, time: 505.25, end: 'd94d7355' },
+  { policy: 'synergy', seed: 49602, chapter: 5, level: 6, hash: '5c07e27a', events: 20082, wave: 24, time: 458.617, end: '7221bc80' },
+  { policy: 'random', seed: 57521, chapter: 1, level: 1, hash: '30695e25', events: 20855, wave: 16, time: 362.25, end: '5111cb15' },
+  { policy: 'synergy', seed: 65440, chapter: 4, level: 4, hash: 'da80bb70', events: 1413, wave: 4, time: 94.033, end: '812e2772' },
 ];
 
 /**
@@ -1216,15 +1216,18 @@ const BEFORE_MODES: Array<{
   name: string; over: Parameters<typeof initOf>[0]; level: number; policy: 'synergy' | 'merge'; maxSeconds?: number;
   hash: string; events: number; wave: number; time: number; end: string;
 }> = [
-  { name: 'daily swarm+rush', over: { seed: 70001, mode: 'daily', chapter: 2, modifiers: ['swarm', 'rush'] }, level: 5, policy: 'synergy', hash: 'e4801e62', events: 9344, wave: 16, time: 227.717, end: '9b09c4e7' },
-  { name: 'daily giants+glass_cannon', over: { seed: 70002, mode: 'daily', chapter: 3, modifiers: ['giants', 'glass_cannon'] }, level: 5, policy: 'merge', hash: '69ad2666', events: 5436, wave: 16, time: 292.1, end: '192fc610' },
-  { name: 'daily', over: { seed: 303, mode: 'daily', chapter: 2 }, level: 3, policy: 'synergy', hash: '5eefaffd', events: 5820, wave: 16, time: 275.3, end: '3bbdadf8' },
-  { name: 'endless ch3', over: { seed: 70003, mode: 'endless', chapter: 3 }, level: 4, policy: 'synergy', maxSeconds: 900, hash: 'd9cc7494', events: 52936, wave: 51, time: 899.3, end: '56c86c1a' },
-  { name: 'endless ch2', over: { seed: 301, mode: 'endless', chapter: 2 }, level: 4, policy: 'synergy', maxSeconds: 700, hash: '8dfef24a', events: 26282, wave: 40, time: 699.517, end: 'bae7e3d3' },
+  { name: 'daily swarm+rush', over: { seed: 70001, mode: 'daily', chapter: 2, modifiers: ['swarm', 'rush'] }, level: 5, policy: 'synergy', hash: '89e7cb3f', events: 9513, wave: 16, time: 236.333, end: 'c482999d' },
+  { name: 'daily giants+glass_cannon', over: { seed: 70002, mode: 'daily', chapter: 3, modifiers: ['giants', 'glass_cannon'] }, level: 5, policy: 'merge', hash: 'd10e99dd', events: 5434, wave: 16, time: 295, end: 'da44ae5d' },
+  { name: 'daily', over: { seed: 303, mode: 'daily', chapter: 2 }, level: 3, policy: 'synergy', hash: '3695d521', events: 6043, wave: 16, time: 283.883, end: '7015037' },
+  { name: 'endless ch3', over: { seed: 70003, mode: 'endless', chapter: 3 }, level: 4, policy: 'synergy', maxSeconds: 900, hash: '1de7c2c9', events: 47915, wave: 50, time: 899.3, end: '8a42ea51' },
+  { name: 'endless ch2', over: { seed: 301, mode: 'endless', chapter: 2 }, level: 4, policy: 'synergy', maxSeconds: 700, hash: 'c2d0bf66', events: 25446, wave: 40, time: 699.517, end: 'b47e37ee' },
   { name: 'gold dungeon ch1', over: { seed: 70004, mode: 'gold', chapter: 1 }, level: 3, policy: 'synergy', hash: '8e90ae7e', events: 2311, wave: 8, time: 138.267, end: '6383ed95' },
   { name: 'gold dungeon ch5', over: { seed: 70005, mode: 'gold', chapter: 5 }, level: 6, policy: 'merge', hash: '67406c26', events: 2580, wave: 8, time: 140.017, end: '81adadd5' },
   // The tutorial row was measured again on the pre-skills tree with the one change the tutorial has had since (its elite has 20 s more, TUTORIAL_ELITE_EXTRA_TIME): 66d4bef8 / 1921 events / 120.2 s / 168101ca with none, da7dc6d4 / 1948 / 124.383 / 551d6734 with 10 s.
-  { name: 'tutorial', over: { seed: 70006, mode: 'tutorial', chapter: 1 }, level: 1, policy: 'merge', hash: '1fd5a090', events: 2010, wave: 8, time: 128.7, end: 'a44f0c90' },
+  // On 2026-12-07 the elite and boss limits grew by 5 s (45 / 50 / 55 and 55 / 60 / 65) and the stake 4 cut went from 13 to 18 s: every row here and in
+  // BEFORE was measured again on the pre-skills tree with that change and the tutorial's 20 s. The gold dungeon (its own limit) and stake 5 (55 - 18 = 50 - 13)
+  // did not move. Before it: tutorial 1fd5a090 / 2010 / 128.7 / a44f0c90.
+  { name: 'tutorial', over: { seed: 70006, mode: 'tutorial', chapter: 1 }, level: 1, policy: 'merge', hash: 'f6537fe5', events: 2051, wave: 8, time: 132.917, end: '2228a0fb' },
   { name: 'stake 5', over: { seed: 70007, mode: 'chapter', chapter: 3, stake: 5 }, level: 3, policy: 'synergy', hash: 'd8adbe9', events: 1405, wave: 4, time: 76.033, end: '2b34045d' },
 ];
 

@@ -193,7 +193,7 @@ describe('codex monster pages quote the data', () => {
   it('says what the chosen level means: the chapter multiple, the time cut from butler level four, the health multiple at five', () => {
     setLang('en');
     expect(basisText({ chapter: 3, stake: 0 }).rules).not.toContain('-');
-    expect(basisText({ chapter: 3, stake: 4 }).rules).toContain('-13s');
+    expect(basisText({ chapter: 3, stake: 4 }).rules).toContain('-18s');
     expect(basisText({ chapter: 3, stake: 5 }).rules).toContain('x1.4');
     expect(basisText({ chapter: 3, stake: 2 }).head).toContain('3');
   });

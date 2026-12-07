@@ -349,9 +349,9 @@ describe('health tables', () => {
   });
 
   it('uses the rule time limits for elites and bosses', () => {
-    expect([0, 1, 2].map((i) => specialLimit('elite', i))).toEqual([40, 45, 50]);
-    expect([0, 1, 2].map((i) => specialLimit('boss', i))).toEqual([50, 55, 60]);
-    expect(specialLimit('boss', 7)).toBe(60);
+    expect([0, 1, 2].map((i) => specialLimit('elite', i))).toEqual([45, 50, 55]);
+    expect([0, 1, 2].map((i) => specialLimit('boss', i))).toEqual([55, 60, 65]);
+    expect(specialLimit('boss', 7)).toBe(65);
   });
 });
 
@@ -475,9 +475,9 @@ describe('stakes, modifiers and training text', () => {
     expect(stakeRules(1).enemyCapCut).toBe(STAKE_STEPS.enemyCapCut);
     expect(stakeRules(2).actPurr).toBe(1);
     expect(stakeRules(3).summonCostMult).toBeCloseTo(1.1);
-    expect(stakeRules(4).bossTimeCut).toBe(13);
+    expect(stakeRules(4).bossTimeCut).toBe(18);
     expect(stakeRules(5)).toEqual({
-      enemyCapCut: STAKE_STEPS.enemyCapCut, actPurr: 1, summonCostMult: 1.1, bossTimeCut: 13, relicChoices: 2, freeRerolls: 0,
+      enemyCapCut: STAKE_STEPS.enemyCapCut, actPurr: 1, summonCostMult: 1.1, bossTimeCut: 18, relicChoices: 2, freeRerolls: 0,
       specialHpMult: STAKE_STEPS.specialHpMult,
       // The top level: 25% - 5 x 2 points of slow cap, 50% - 5 x 4 points of an elite's stun share (the whole ladder: tests/sim.stakeResist.test.ts).
       specialSlowCap: 0.15, eliteCcFactor: 0.3,
