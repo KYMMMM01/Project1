@@ -9,7 +9,7 @@ import { scenes } from '@/core/scene';
 import { skillsOn } from '@/core/skillSwitch';
 import { BootScene } from '@/scenes/BootScene';
 import { BattleScene, setBattleCreatedHook } from '@/scenes/BattleScene';
-import { BASE_UNIT_IDS, CHAPTERS, MAX_STAKE, RELIC_IDS, SP_CAPSULE_KINDS, SP_ROWS, TICK, unitSpec, type BattleApi, type BattleMode, type EnemyId, type HazardKind, type RelicId, type SpCapsuleKind, type UnitId } from '@/game';
+import { BASE_UNIT_IDS, CHAPTERS, MAX_STAKE, RELIC_IDS, SP_CAPSULE_KINDS, SP_ROWS, TICK, unitSpec, startPickOn, type BattleApi, type BattleMode, type EnemyId, type HazardKind, type RelicId, type SpCapsuleKind, type UnitId } from '@/game';
 import { createBot } from '@/game/sim/bots';
 import { applyStatus, spawnEnemy, killEnemy, removeEnemy } from '@/game/sim/enemies';
 import { scheduleHazard } from '@/game/sim/hazards';
@@ -48,6 +48,8 @@ export function runFromQuery(params: URLSearchParams): RunConfig {
       },
       // The same switch as every real run: `?sp=1` / `?sp=0` or the constant (core/skillSwitch.ts).
       sp: skillsOn(params),
+      // As a real run of the mode; `?startPick=0` plays the old toy picks.
+      startPick: params.get('startPick') !== '0' && startPickOn(MODES.find((m) => m === mode) ?? 'chapter'),
     },
     rugSkin: params.get('rug') ?? DEFAULT_RUG,
     fxTheme: params.get('fx') ?? 'fx_default',

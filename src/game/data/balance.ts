@@ -92,6 +92,12 @@ export const RELIC_RARITY_WEIGHTS: readonly (readonly number[])[] = [
   [0, 0, 60, 40],
 ];
 
+/**
+ * The rarity of the pick before the first wave (`BattleInit.startPick`), same order: its cards are all of one rarity, drawn among the
+ * rarities that have a start toy for every card.
+ */
+export const START_RARITY_WEIGHTS: readonly number[] = [0, 50, 30, 20];
+
 // ── board ──
 export const SELL_FISH: readonly number[] = [20, 40, 80, 160, 320];
 export const SELL_PURR: readonly number[] = [0, 0, 1, 1, 3];

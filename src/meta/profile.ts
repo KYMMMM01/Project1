@@ -4,6 +4,7 @@
  */
 import type { BattleInit, BattleMode, BattleSnapshot, DailyModifierId, RunStats } from '@/game/api';
 import { GOLD_DUNGEON_WAVES } from '@/game/data/goldDungeon';
+import { startPickOn } from '@/game/data/relics';
 import { MYTHIC_UNIT_IDS } from '@/game/data/roster';
 import { parseSnapshot } from '@/game/sim/snapshot';
 import { randomSeed } from '@/core/rng';
@@ -200,6 +201,8 @@ export class Profile extends RoutineProfile {
       loadout: buildLoadout(d.levels, d.training, o.mode === 'daily'),
       // The cats' skills: decided once, here, from the switch (core/skillSwitch.ts); the run keeps it, saved with its init.
       sp: skillsOn(),
+      // The toy pick before the first wave: decided here by the mode and saved with the run, so a run started before it keeps the old picks.
+      ...(startPickOn(o.mode) ? { startPick: true } : {}),
       ...(modifiers ? { modifiers } : {}),
       ...(o.snack ? snackFields(o.snack.id) : {}),
     };

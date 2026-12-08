@@ -1,15 +1,17 @@
 /**
- * The toy choice between acts: a full screen with three large toy cards, each a paper photo frame
- * pinned down with tape, and one inline reroll offer (free first, then an ad or gems through the meta
- * layer). The card list always mirrors battle.pending, so rerolls, multi-picks and restored runs need
- * no special cases.
+ * The toy choice between acts (and before the first wave): a full screen with three large toy cards, each a
+ * paper photo frame pinned down with tape, each with its own "swap" control when the cards can be swapped
+ * (`pending.swaps`) that never picks the card it sits on, the "see the board" button under them, and one inline
+ * reroll offer in the action bar (free first, then an ad or gems through the meta layer; with card swaps the paid
+ * one gives every card one more swap). The card list always mirrors battle.pending, so rerolls, swaps, multi-picks
+ * and restored runs need no special cases.
  *
  * The screen lives as long as the battle: the HUD builds it hidden while the act's last wave is on (`idle`), draws its parts and a photo frame
  * for every rarity once into a target nobody sees (`prewarm`), and shows it when the offer comes, so the offer has only three cards to fill
  * (the toy, its name, tag and text) and a first opening is not 80 ms of paper, glyphs and uploads in one frame. Between acts it goes back to
  * sleep instead of being destroyed.
  */
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, type FederatedPointerEvent, type Rectangle } from 'pixi.js';
 import { audio } from '@/audio';
 import { game } from '@/core/game';
 import { mixColor } from '@/core/math';
@@ -68,6 +70,13 @@ const MAT_PAD = 20;
 /** Corner radius of the mat, and how far a photo-corner mount runs along the straight edge past the end of that arc. */
 const MAT_RADIUS = 26;
 const MOUNT_LEG = 10;
+/** The "see the board" button under the cards: its height and the gap above it. */
+const ROW_H = 84;
+const ROW_GAP = 24;
+/** A card's swap tab: hung from its bottom edge, `TAB_IN` of it over the card. */
+const TAB_W = 216;
+const TAB_H = 64;
+const TAB_IN = 18;
 
 type RelicPending = Extract<PendingChoice, { kind: 'relic' }>;
 type ToyRarity = 'common' | 'rare' | 'epic' | 'legendary';
@@ -109,6 +118,12 @@ export class RelicScreen {
   private readonly pooled = new Set<Container>();
   private readonly frameOf = new WeakMap<PressCard, Container>();
   private readonly offResize: () => void;
+  /** The cards' scale: below 1 on a screen too short for them and the row under them. */
+  private k = 1;
+  /** The gap between cards: wider while the swap tabs hang between them. */
+  private gap = GAP;
+  /** "See the board", under the cards. */
+  private readonly peekBtn: Button;
 
   /**
    * `idle` builds the screen hidden and waits for `open()`; otherwise it opens at once.
@@ -126,7 +141,9 @@ export class RelicScreen {
       fold: (k, to) => this.fold(k, to),
       live: (on) => (this.scaffold.interactiveChildren = on),
     });
-    this.scaffold.addTitleAction(this.dock.toggle());
+    // Under the cards, large and yellow: a corner of the header was too easy to miss.
+    this.peekBtn = this.dock.toggle({ style: 'mustard', height: ROW_H, font: 32 });
+    this.scaffold.content.addChild(this.peekBtn);
     game.popupLayer.addChild(this.scaffold, this.dock.layer);
     this.offResize = game.events.on('resize', () => {
       this.dock.layout();
@@ -200,12 +217,17 @@ export class RelicScreen {
   private ensureHead(p: RelicPending | null): Container {
     const act = this.env.battle.act;
     // The tutorial's first toy choice says what toys are in the line under the title.
-    const line = this.env.lessonOn('toys') ? topicTeach('toys') : p && p.picksLeft > 1 ? t('hud.relic.many', { n: p.picksLeft }) : t('hud.relic.one');
+    const line = this.env.lessonOn('toys')
+      ? topicTeach('toys')
+      : p && p.picksLeft > 1
+        ? t('hud.relic.many', { n: p.picksLeft })
+        : t(p?.swaps && p.spare ? 'hud.relic.oneSwap' : 'hud.relic.one');
     // A lucky cat's toy capsule opens this screen in the middle of a wave: its heading is the capsule's cry, not "stage cleared", and the line under it names the skill.
+    // The pick before the first wave follows no stage.
     const texts: [string, string] =
       p?.source === 'capsule'
         ? [`${t('sp.capsule.toy.a')} ${t('sp.capsule.toy.b')}`, t('sp.capsule.name')]
-        : [t('hud.relic.cleared', { act }), line];
+        : [p?.source === 'start' ? t('hud.relic.start') : t('hud.relic.cleared', { act }), line];
     const w = this.scaffold.contentWidth;
     let head = this.head;
     if (!head) {
@@ -241,21 +263,32 @@ export class RelicScreen {
     this.dock.setLock('lesson', this.env.lessonOn('toys'));
     const key = p.options.join(',');
     const fresh = key !== this.optionKey;
+    // A card whose toy is the one it showed before (the others of a swap) is rebuilt where it stands, not dealt again.
+    const before = this.optionKey.split(',');
+    const moved = (i: number): boolean => fresh && p.options[i] !== before[i];
     this.optionKey = key;
     // A card still being dealt must lose its tween with it: a tween writing to a destroyed container throws on every frame.
     // A reroll sends the old cards off before the new ones are dealt; any other rebuild just replaces them.
     const sendOff = fresh && this.cards.length > 0 && !motion.reduced;
-    for (const c of this.cards) {
+    this.cards.forEach((c, i) => {
       this.bag.killKeyed(c);
-      if (sendOff) this.farewell(c);
+      if (sendOff && moved(i)) this.farewell(c);
       else this.dropCard(c);
-    }
+    });
     this.cards = [];
 
-    // Tall screens: the stack sits a little above the middle instead of leaving a hole under the last card.
-    const spare = Math.max(0, this.scaffold.viewportHeight - 48 - (TOP + 3 * CARD_H + 2 * GAP));
-    const dy = Math.round(spare * 0.4);
+    // The cards shrink on a short screen so the row under them fits; tall screens: the stack and the row sit a little above the middle
+    // instead of leaving a hole under them.
+    // Swap tabs hang below each card, so the cards spread to make room for them.
+    const tab = p.swaps && p.spare ? TAB_H - TAB_IN : 0;
+    this.gap = GAP + tab;
+    const stack = 3 * CARD_H + 2 * this.gap + tab;
+    const room = this.scaffold.viewportHeight - 48 - TOP - ROW_GAP - ROW_H;
+    const k = Math.min(1, room / stack);
+    this.k = k;
+    const dy = Math.round(Math.max(0, room - stack * k) * 0.4);
     this.ensureHead(p).y = dy;
+    this.peekBtn.position.set(this.scaffold.contentWidth / 2, dy + TOP + stack * k + ROW_GAP + ROW_H / 2);
 
     const best = this.bestIndex(p);
     const generation = ++this.generation;
@@ -264,12 +297,13 @@ export class RelicScreen {
     // A new offer is dealt card by card (0.08 s apart), so each card is also BUILT just ahead of its own deal, and the reroll offer after the last:
     // three cards of text and the buttons built in one frame are a hitch, one a frame is a third of it each.
     p.options.forEach((id, i) => {
-      if (i === 0 || !spread) {
-        this.buildCard(id, i, best, dy, wait, fresh);
+      const deal = moved(i);
+      if (i === 0 || !spread || !deal) {
+        this.buildCard(id, i, best, dy, wait, deal);
         return;
       }
       this.bag.call(i * BUILD_GAP, () => {
-        if (this.shown && this.generation === generation) this.buildCard(id, i, best, dy, wait, fresh);
+        if (this.shown && this.generation === generation) this.buildCard(id, i, best, dy, wait, deal);
       });
     });
     if (!spread) {
@@ -288,10 +322,13 @@ export class RelicScreen {
     const w = this.scaffold.contentWidth;
     const def = relicDef(id);
     const card = new PressCard(CARD_W, CARD_H, () => this.pick(i), { holdLimit: Infinity });
-    card.position.set(w / 2, dy + TOP + CARD_H / 2 + i * (CARD_H + GAP));
+    card.position.set(w / 2, dy + TOP + (CARD_H / 2 + i * (CARD_H + this.gap)) * this.k);
+    card.scale.set(this.k);
     const frame = this.takeFrame(def.rarity, i);
     this.frameOf.set(card, frame);
     card.addChild(frame);
+    const p = this.pending();
+    const left = p?.swaps && p.spare ? (p.swaps[i] ?? 0) : null;
     const icon = relicIcon(id, 134, def.rarity);
     icon.position.set(-CARD_W / 2 + MAT_PAD + MAT / 2, 4);
     const rar = Rarity[def.rarity];
@@ -325,9 +362,31 @@ export class RelicScreen {
       rec.position.set(CARD_W / 2 - 90, CARD_H / 2 - 20);
       card.addChild(rec);
     }
+    if (left !== null) this.swapControl(card, i, left);
     content.addChild(card);
     this.cards.push(card);
     if (fresh && !motion.reduced) this.deal(card, i, wait);
+  }
+
+  /**
+   * A card's own swap control, a tab hung from the card's bottom edge, which never picks the card. A card with two swaps (after the paid one)
+   * wears the count; one with none keeps the tab greyed, so a spent swap reads as spent and not as gone.
+   */
+  private swapControl(card: PressCard, i: number, left: number): void {
+    const on = left > 0;
+    const btn = new Button({
+      icon: 'reroll', style: 'info', enabled: on, disabledMark: 'none', badge: left > 1 ? left : undefined,
+      label: t(on ? 'hud.relic.swapTap' : 'hud.relic.swapUsed'), width: TAB_W, height: TAB_H, fontSize: 28,
+    });
+    btn.position.set(CARD_W / 2 - 40 - TAB_W / 2, CARD_H / 2 + TAB_H / 2 - TAB_IN);
+    // The card's hit area would prune the half of the tab below it.
+    const own = card.hitArea as Rectangle;
+    const hit = btn.hitArea as Rectangle;
+    card.hitArea = { contains: (px: number, py: number) => own.contains(px, py) || hit.contains(px - btn.x, py - btn.y) };
+    const keep = (e: FederatedPointerEvent): void => e.stopPropagation();
+    btn.on('pointerdown', keep).on('pointerup', keep);
+    btn.onTap(() => this.swap(i));
+    card.addChild(btn);
   }
 
   /** The photo frame a card of this rarity in this slot wears: the one kept from before when it is free, else a new one (kept when the slot had none). */
@@ -473,6 +532,13 @@ export class RelicScreen {
     });
   }
 
+  /** One card swapped for another toy; the new offer reaches the HUD as an event, which deals only that card again. */
+  private swap(index: number): void {
+    if (this.busy || !this.shown || !this.dock.state.answerable) return;
+    const { ctx, battle } = this.env;
+    if (ctx.command('swapRelic', () => battle.swapRelic(index)) === null) audio.play('whoosh');
+  }
+
   // ───────────────────────── reroll ─────────────────────────
 
   private buildReroll(p: RelicPending): void {
@@ -485,9 +551,12 @@ export class RelicScreen {
       return;
     }
     const free = p.freeRerolls;
-    const paidUsed = p.paidRerollUsed || battle.init.mode === 'daily';
+    // With card swaps the paid offer is "one more swap for every card": nothing to buy when no toy is left to swap in.
+    const paidUsed = p.paidRerollUsed || battle.init.mode === 'daily' || (p.swaps !== undefined && !p.spare);
+    const label = t(p.swaps ? 'hud.relic.more' : 'hud.relic.reroll');
     const route = free > 0 || paidUsed || sandbox || this.env.tutorial ? 'none' : offerRoute(ads.status('relic_reroll').reason, false);
-    const sig = `${free > 0 ? `free ${t('hud.relic.free', { n: free })}` : paidUsed ? 'used' : sandbox ? 'test' : `paid ${route}`}|${t('hud.relic.reroll')}`;
+    // With card swaps a spent paid reroll leaves the bar empty: "the reroll is used" would read as if the swaps were gone too.
+    const sig = `${free > 0 ? `free ${t('hud.relic.free', { n: free })}` : paidUsed ? (p.swaps ? 'swaps' : 'used') : sandbox ? 'test' : `paid ${route}`}|${label}`;
     if (sig === this.rerollSig) return;
     this.rerollSig = sig;
     bar.removeChildren().forEach((c) => c.destroy({ children: true }));
@@ -499,21 +568,20 @@ export class RelicScreen {
       return;
     }
     if (paidUsed) {
-      const note = uiLabel(t('hud.relic.noMore'), { size: 28 });
-      bar.addChild(note);
+      if (!p.swaps) bar.addChild(uiLabel(t('hud.relic.noMore'), { size: 28 }));
       return;
     }
     if (sandbox) {
-      const btn = new Button({ label: t('hud.relic.reroll'), sublabel: t('hud.relic.test'), icon: 'reroll', style: 'info', width: 420, height: 104, fontSize: 40 });
+      const btn = new Button({ label, sublabel: t('hud.relic.test'), icon: 'reroll', style: 'info', width: 420, height: 104, fontSize: 40 });
       btn.onTap(() => this.reroll(true));
       bar.addChild(btn);
       return;
     }
     if (route === 'none') return;
-    const gems = new Button({ label: t('hud.relic.reroll'), sublabel: '10', sublabelIcon: 'gem', icon: 'reroll', style: 'mustard', width: route === 'ad' ? 300 : 420, height: 104, fontSize: 36 });
+    const gems = new Button({ label, sublabel: '10', sublabelIcon: 'gem', icon: 'reroll', style: 'mustard', width: route === 'ad' ? 300 : 420, height: 104, fontSize: 36 });
     gems.onTap(() => this.pay('gems', gems));
     if (route === 'ad') {
-      const ad = new Button({ label: t('hud.relic.reroll'), sublabel: t('hud.ad'), icon: 'ad', style: 'success', width: 340, height: 104, fontSize: 36 });
+      const ad = new Button({ label, sublabel: t('hud.ad'), icon: 'ad', style: 'success', width: 340, height: 104, fontSize: 36 });
       ad.onTap(() => this.pay('ad', ad));
       ad.position.set(-170 - 8, 0);
       gems.position.set(150 + 8, 0);

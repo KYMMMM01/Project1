@@ -120,7 +120,7 @@ class Hud implements HudPart {
   /** The system Back gesture stays on a history entry of its own while the battle lives (see ui/backGesture.ts). */
   private releaseBack: () => void;
   private readonly onKey = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape' && !e.repeat && this.env.modalCount === 0) void this.openPause();
+    if (e.key === 'Escape' && !e.repeat && this.pausable()) void this.openPause();
   };
   /** Waiting to point the first-time "merge identical cats" bubble at a pair, once the field has drawn it. */
   private twinsFrames = 0;
@@ -706,8 +706,13 @@ class Hud implements HudPart {
 
   /** Back with nothing else open: the pause menu (the result screen and a staging that has ended leave it shut). True: the battle never lets Back leave the page. */
   handleBack(): boolean {
-    if (this.env.modalCount === 0) void this.openPause();
+    if (this.pausable()) void this.openPause();
     return true;
+  }
+
+  /** Nothing holds the battle but, at most, the toy screen: Back and Escape open the pause menu over it (the screen holds one pause of its own). */
+  private pausable(): boolean {
+    return this.env.modalCount === (this.relic?.isOpen ? 1 : 0);
   }
 
   private async openPause(): Promise<void> {
