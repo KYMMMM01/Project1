@@ -7,7 +7,7 @@ import { Container, Graphics, Rectangle } from 'pixi.js';
 import { audio } from '@/audio';
 import { t } from '@/core/i18n';
 import { Ease } from '@/core/tween';
-import { Button, motion, TweenBag, uiLabel } from '@/ui';
+import { Button, motion, TweenBag, uiLabel, type ButtonStyleId } from '@/ui';
 import type { BattleLayout } from '../context';
 import type { Point } from './layoutMath';
 import { PEEK_BACK, PEEK_BOB, PEEK_FOLD_TIME, PeekState, peekBackCentre, type PeekLock } from './peekMath';
@@ -55,11 +55,13 @@ export class PeekDock {
   }
 
   /** The paper button for the choice's header: an eye and "see the board". The host places it. */
-  toggle(): Button {
-    const probe = uiLabel(t('hud.peek.look'), { size: TOGGLE_FONT });
-    const width = Math.ceil(probe.width) + TOGGLE_EXTRA;
+  toggle(look: { style?: ButtonStyleId; height?: number; font?: number } = {}): Button {
+    const font = look.font ?? TOGGLE_FONT;
+    const height = look.height ?? TOGGLE_H;
+    const probe = uiLabel(t('hud.peek.look'), { size: font });
+    const width = Math.ceil(probe.width) + Math.round((TOGGLE_EXTRA * height) / TOGGLE_H);
     probe.destroy();
-    const btn = new Button({ label: t('hud.peek.look'), icon: 'eye', style: 'info', width, height: TOGGLE_H, fontSize: TOGGLE_FONT, radius: 'pill' });
+    const btn = new Button({ label: t('hud.peek.look'), icon: 'eye', style: look.style ?? 'info', width, height, fontSize: font, radius: 'pill' });
     btn.onTap(() => this.fold());
     btn.visible = this.state.shown;
     this.toggles.push(btn);

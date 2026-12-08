@@ -235,6 +235,13 @@ export interface BattleInit {
    * did before the skills existed. The app decides it in one place (`core/skillSwitch.ts`) and a saved run keeps the value it started with.
    */
   sp?: boolean;
+  /**
+   * The toy picks of a chapter, daily or endless run: absent or false = the shop after every stage with one free reroll for the whole run.
+   * True = a pick before the first wave (toys of `START_TOYS`), no pick after stage 1, every toy pick of one rarity, and in the pick before the
+   * first wave and after a stage each card can be swapped once for another of its rarity (`swapRelic`; not at the stakes without a free
+   * reroll) instead of the free reroll; the paid reroll gives each card one more swap. The app sets it; a saved run keeps its value.
+   */
+  startPick?: boolean;
 }
 
 /** Opaque wave-start save produced by `snapshot()` and accepted by `createBattle(init, snapshot)`. */
@@ -382,9 +389,12 @@ export type PendingChoice =
   | { kind: 'summon'; options: UnitId[] }
   /**
    * `source` says who opened the toy pick: the end of a stage (absent or 'stage': the shop, with its rerolls) or a lucky cat's toy capsule
-   * ('capsule': opened in the middle of a wave, one pick, no reroll, no common toys; closing it lets the wave go on where it was).
+   * ('capsule': opened in the middle of a wave, one pick, no reroll, no common toys; closing it lets the wave go on where it was) or the
+   * start of a run (`BattleInit.startPick`: 'start', before the first wave; closing it lets the prep go on). With `BattleInit.startPick` the
+   * cards are all of one rarity and a stage's or the start's pick has `swaps`, each card's swaps left in the order of `options` (`swapRelic`;
+   * the paid reroll adds one to each), and `spare`, how many toys of that rarity are left to swap in (0: no swap is possible).
    */
-  | { kind: 'relic'; options: RelicId[]; freeRerolls: number; paidRerollUsed: boolean; picksLeft: number; source?: 'stage' | 'capsule' };
+  | { kind: 'relic'; options: RelicId[]; freeRerolls: number; paidRerollUsed: boolean; picksLeft: number; source?: 'stage' | 'capsule' | 'start'; swaps?: number[]; spare?: number };
 
 export interface OddsRow<K extends string> {
   key: K;
@@ -1091,8 +1101,11 @@ export interface BattleEvents {
   waveStart: { wave: number; act: number; kind: WaveKind; duration: number };
   waveEnd: { wave: number; fish: number; called: boolean };
   actClear: { act: number; purr: number; fish: number };
-  /** `source` is present ('capsule') only when a lucky cat's toy capsule opened the pick in the middle of a wave (`BattleApi.pending.source` says the same). */
-  relicOffer: { options: RelicId[]; freeRerolls: number; picksLeft: number; source?: 'capsule' };
+  /**
+   * `source` is present only when a lucky cat's toy capsule opened the pick in the middle of a wave ('capsule') or the run opened it before
+   * the first wave ('start'); `BattleApi.pending.source` says the same. A card swap (`swapRelic`) sends the offer again.
+   */
+  relicOffer: { options: RelicId[]; freeRerolls: number; picksLeft: number; source?: 'capsule' | 'start' };
   relicGain: { relic: RelicId };
 
   fish: { total: number; delta: number; reason: CurrencyReason; x?: number; y?: number };
@@ -1185,8 +1198,10 @@ export interface BattleApi {
   /** End a normal wave early for bonus fish. */
   callNextWave(): Fail | null;
   pickRelic(index: number): Fail | null;
-  /** `paid` = the player paid (ad or gems) for it; allowed once per run. */
+  /** `paid` = the player paid (ad or gems) for it; allowed once per run. With `BattleInit.startPick` only the paid one is left, and it gives every card one more swap instead of new cards. */
   rerollRelics(paid: boolean): Fail | null;
+  /** Swap the card at `index` of the toy pick for another toy of its rarity; spends one of its swaps (`pending.swaps`). */
+  swapRelic(index: number): Fail | null;
   /** Continue after a defeat. Once per run. */
   revive(): Fail | null;
   /** End the run now (quit from pause); `getStats()` then reports a defeat at the current wave. */

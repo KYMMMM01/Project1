@@ -29,7 +29,7 @@ export function capsuleToyWait(): number {
   return stageHeldFor() + CAPSULE_TOY_WAIT;
 }
 
-/** Real seconds the toy screen of a relic offer waits before it comes up: a capsule's toy waits for the banners and then for its lid, a stage's pick for the boss banner. */
-export function relicOfferWait(source?: 'capsule'): number {
+/** Real seconds the toy screen of a relic offer waits before it comes up: a capsule's toy waits for the banners and then for its lid, a stage's pick (and the start pick's card swaps) for the boss banner. */
+export function relicOfferWait(source?: 'capsule' | 'start'): number {
   return source === 'capsule' ? capsuleToyWait() : stageHeldFor();
 }

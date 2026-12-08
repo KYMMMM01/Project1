@@ -361,7 +361,8 @@ interface Dock {
 const dockOf = (s: RelicScreen): Dock => (s as unknown as { dock: Dock }).dock;
 const pickOf = (s: RelicScreen): ((i: number) => void) => (s as unknown as { pick: (i: number) => void }).pick.bind(s);
 const rerollOf = (s: RelicScreen): ((paid: boolean) => void) => (s as unknown as { reroll: (p: boolean) => void }).reroll.bind(s);
-const toggleOf = (s: RelicScreen): Container => scaffoldOf(s).content.parent?.children.find((c) => c.constructor.name === 'Button') as Container;
+/** The "see the board" button: the first button in the row under the cards (the reroll button comes after it). */
+const toggleOf = (s: RelicScreen): Container => scaffoldOf(s).content.children.find((c) => c.constructor.name === 'Button') as Container;
 
 /** An offer on screen, with the battle's answers to a pick and a reroll recorded. */
 function openOffer(): { e: FakeEnv; s: RelicScreen; picks: number[]; rerolls: boolean[] } {
@@ -394,7 +395,7 @@ describe('the toy screen, folded away to read the board', () => {
     kit.layer.removeChildren();
   });
 
-  it('has the toggle in its header and the shield and way back above it in the popup layer', () => {
+  it('has the toggle under its cards and the shield and way back above it in the popup layer', () => {
     const { s } = openOffer();
     expect(toggleOf(s)?.visible).toBe(true);
     expect(kit.layer.children).toHaveLength(2);

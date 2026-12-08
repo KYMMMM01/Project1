@@ -1,13 +1,14 @@
 /** Wave and act flow, relic offers, danger and overflow, victory, defeat and revive (rules §2, §3, §13). */
-import { type EnemyId, type Fail, type RelicId, type RunStats, type UnitId } from '../api';
+import { type EnemyId, type Fail, type PendingChoice, type RelicId, type RunStats, type UnitId } from '../api';
+import type { Rng } from '@/core/rng';
 import { CELL_COUNT } from '../geometry';
 import {
   ACT_FISH_BASE, ACT_FISH_PER_ACT, ACT_LENGTH, BOSS_APPEAR, BOSS_CAP_BURST, BOSS_MIN_KILL, CALL_FISH_MAX, CALL_FISH_PER_SECOND, CLEAR_DELAY, DANGER_ALARM,
   DANGER_CAUTION, ESCORT_WINDOW, NEXT_WAVE_DELAY, REVIVE_BOSS_HP_CUT, REVIVE_BOSS_TIME, REVIVE_CAP_FRACTION, REVIVE_GRACE,
   RELIC_RARITY_WEIGHTS, SPAWN_START, SPAWN_WINDOW, SUN_CELLS, TICK, WAVE_FISH_BASE, WAVE_FISH_PER_WAVE, FIRST_SUN_CELLS,
-  specialHp, specialLimit,
+  START_RARITY_WEIGHTS, specialHp, specialLimit,
 } from '../data/balance';
-import { COUNTER_RELICS, RELIC_FX_KEYS, relicSpec } from '../data/relics';
+import { COUNTER_RELICS, RELIC_FX_KEYS, relicSpec, START_TOYS } from '../data/relics';
 import { RARITIES, RELIC_RARITY } from '../data/roster';
 import { SP_ROWS } from '../data/spSkills';
 import { GOLD_DUNGEON_BOSS_HP, GOLD_DUNGEON_BOSS_LIMIT } from '../data/goldDungeon';
@@ -130,17 +131,28 @@ function capsuleRarityRow(act: number): readonly number[] {
   return RELIC_RARITY_WEIGHTS[index] as readonly number[];
 }
 
+type OfferSource = 'stage' | 'capsule' | 'start';
+type RelicPending = Extract<PendingChoice, { kind: 'relic' }>;
+
+/** The toys an offer of this kind can hold: unlocked, not held, and for a capsule or the start pick only the kinds those allow. */
+function offerPool(s: Sim, source: OfferSource): RelicId[] {
+  const owned = new Set<RelicId>(s.relics);
+  return s.relicPool.filter((r) => !owned.has(r) && (source !== 'capsule' || capsuleToyOk(r)) && (source !== 'start' || START_TOYS.includes(r)));
+}
+
 /**
  * Draws a relic offer for the shop after `act` was cleared. `avoid` are the ones on the table now (reroll). `capsule`: the offer of a lucky
  * cat's toy capsule instead, in the middle of a wave: drawn from the `combat` stream (so the shop's own `toy` stream keeps its order and the
- * tunnel's draws stay where they were), no slot kept for a toy that answers the next stage, no common toys, the capsule's rarity row.
+ * tunnel's draws stay where they were), no slot kept for a toy that answers the next stage, no common toys, the capsule's rarity row. With
+ * `BattleInit.startPick` every offer is of one rarity (oneRarityOffer), the pick before the first wave ('start') too.
  */
-function rollRelicOffer(s: Sim, act: number, avoid: readonly RelicId[], capsule = false): RelicId[] {
+function rollRelicOffer(s: Sim, act: number, avoid: readonly RelicId[], source: OfferSource = 'stage'): RelicId[] {
+  const capsule = source === 'capsule';
   const rng = capsule ? capsuleRng(s, 'toy') : s.rng.toy;
-  const owned = new Set<RelicId>(s.relics);
-  let pool = s.relicPool.filter((r) => !owned.has(r) && (!capsule || capsuleToyOk(r)));
+  let pool = offerPool(s, source);
   const count = s.relicChoices;
   if (avoid.length > 0 && pool.filter((r) => !avoid.includes(r)).length >= count) pool = pool.filter((r) => !avoid.includes(r));
+  if (s.startPick) return oneRarityOffer(s, act, source, rng, pool, count);
   const picks: RelicId[] = [];
 
   const counters: RelicId[] = [];
@@ -165,15 +177,72 @@ function rollRelicOffer(s: Sim, act: number, avoid: readonly RelicId[], capsule 
   return rng.shuffle(picks);
 }
 
+/**
+ * An offer of `BattleInit.startPick`: every card of one rarity (a player takes the rarest card of a mixed offer, so a mixed offer is hardly a
+ * choice). The rarity is drawn from the offer's row (`START_RARITY_WEIGHTS` before the first wave) among the rarities with a toy for every
+ * card, else among those with any toy (fewer cards then); the cards are drawn evenly inside it. A stage's offer still keeps a slot for a toy
+ * that answers the next stage when one is of that rarity.
+ */
+function oneRarityOffer(s: Sim, act: number, source: OfferSource, rng: Rng, pool: readonly RelicId[], count: number): RelicId[] {
+  const byRarity: RelicId[][] = [[], [], [], []];
+  for (const r of pool) byRarity[RARITIES.indexOf(RELIC_RARITY[r])]?.push(r);
+  const row = source === 'start' ? START_RARITY_WEIGHTS : source === 'capsule' ? capsuleRarityRow(act) : rarityRow(act);
+  let weights = row.map((w, i) => ((byRarity[i] as RelicId[]).length >= count ? w : 0));
+  if (weights.every((w) => w <= 0)) weights = row.map((w, i) => ((byRarity[i] as RelicId[]).length > 0 ? w : 0));
+  if (weights.every((w) => w <= 0)) weights = byRarity.map((l) => l.length);
+  const at = rng.weighted(weights);
+  if (at < 0) return [];
+  const list = byRarity[at] as RelicId[];
+  const picks: RelicId[] = [];
+  if (source === 'stage' && count > 1) {
+    const counters = [...new Set(actFeatures(s.scriptChapter, act + 1).flatMap((f) => COUNTER_RELICS[f] ?? []))].filter((r) => list.includes(r));
+    if (counters.length > 0) {
+      const r = rng.pick(counters);
+      picks.push(r);
+      list.splice(list.indexOf(r), 1);
+    }
+  }
+  while (picks.length < count && list.length > 0) picks.push(list.splice(Math.floor(rng.next() * list.length), 1)[0] as RelicId);
+  return rng.shuffle(picks);
+}
+
+/** The toys a card of this offer could be swapped for: those of the offer's rarity it may hold that are not on the table. */
+function spareToys(s: Sim, table: readonly RelicId[], source: OfferSource): RelicId[] {
+  const rarity = RELIC_RARITY[table[0] as RelicId];
+  return offerPool(s, source).filter((r) => RELIC_RARITY[r] === rarity && !table.includes(r));
+}
+
+/**
+ * The swaps of an offer under `BattleInit.startPick` (not a capsule's): each card's free ones, and how many toys are left to swap in (the
+ * same until the offer closes: a swap puts one back as it takes one, a pick takes one off the table and out of the pool).
+ */
+function swapFields(s: Sim, options: readonly RelicId[], source: OfferSource): Pick<RelicPending, 'swaps' | 'spare'> {
+  return s.startPick ? { swaps: options.map(() => s.freeSwaps), spare: spareToys(s, options, source).length } : {};
+}
+
 function openRelicOffer(s: Sim, act: number): boolean {
   const options = rollRelicOffer(s, act, []);
   if (options.length === 0) return false;
   s.offerAct = act;
-  s.pending = { kind: 'relic', options, freeRerolls: s.freeRerolls, paidRerollUsed: s.paidRerollUsed, picksLeft: s.relicPicks, source: 'stage' };
+  s.pending = { kind: 'relic', options, freeRerolls: s.freeRerolls, paidRerollUsed: s.paidRerollUsed, picksLeft: s.relicPicks, source: 'stage', ...swapFields(s, options, 'stage') };
   s.phase = 'choice';
   s.resumePhase = 'wave';
   if (s.ev.has('relicOffer')) s.ev.emit('relicOffer', { options, freeRerolls: s.freeRerolls, picksLeft: s.relicPicks });
   return true;
+}
+
+/**
+ * The pick before the first wave (`BattleInit.startPick`; a new run only, a resumed one has had it): start toys of one rarity, one pick even
+ * on a day that picks two after a stage; closing it lets the prep go on.
+ */
+export function openStartPick(s: Sim): void {
+  const options = rollRelicOffer(s, 0, [], 'start');
+  if (options.length === 0) return;
+  s.offerAct = 0;
+  s.pending = { kind: 'relic', options, freeRerolls: 0, paidRerollUsed: s.paidRerollUsed, picksLeft: 1, source: 'start', ...swapFields(s, options, 'start') };
+  s.phase = 'choice';
+  s.resumePhase = 'prep';
+  if (s.ev.has('relicOffer')) s.ev.emit('relicOffer', { options, freeRerolls: 0, picksLeft: 1, source: 'start' });
 }
 
 /**
@@ -186,7 +255,7 @@ function openRelicOffer(s: Sim, act: number): boolean {
 export function openCapsuleToy(s: Sim): void {
   const row = SP_ROWS.capsule;
   s.capsuleToys--;
-  const options = rollRelicOffer(s, s.act, [], true);
+  const options = rollRelicOffer(s, s.act, [], 'capsule');
   if (options.length === 0) {
     addPurr(s, row.fallbackPurr.toy, 'skill');
     return;
@@ -206,12 +275,14 @@ export function cmdPickRelic(s: Sim, index: number): Fail | null {
   const id = pending.options[index];
   if (id === undefined) return 'not_available';
   pending.options.splice(index, 1);
+  pending.swaps?.splice(index, 1);
   pending.picksLeft--;
   gainRelic(s, id);
   if (pending.picksLeft > 0 && pending.options.length > 0) return null;
   s.pending = null;
-  if (pending.source === 'capsule') {
-    // A pick a toy capsule opened in the middle of a wave: the wave goes on where it was; its stage and timers are not touched.
+  if (pending.source === 'capsule' || pending.source === 'start') {
+    // A pick a toy capsule opened in the middle of a wave: the wave goes on where it was; its stage and timers are not touched. The start
+    // pick: the prep goes on.
     s.phase = s.resumePhase;
     return null;
   }
@@ -221,12 +292,25 @@ export function cmdPickRelic(s: Sim, index: number): Fail | null {
   return null;
 }
 
+/**
+ * The reroll: free once per run, or paid (an ad or gems) once per run, never paid in the daily. With `BattleInit.startPick` there is no free
+ * one and the paid one deals no new cards: it gives every card of the offer one more swap (refused when no toy is left to swap in).
+ */
 export function cmdRerollRelics(s: Sim, paid: boolean): Fail | null {
   if (s.phase === 'won' || s.phase === 'lost') return 'not_in_battle';
   const pending = s.pending;
   if (s.phase !== 'choice' || !pending || pending.kind !== 'relic') return 'not_available';
   // The capsule's pick has no reroll (this command reads the run's counters, not the pending copy of them, so zeros in the copy are not enough).
   if (pending.source === 'capsule' && !SP_ROWS.capsule.toyPick.reroll) return 'not_available';
+  if (s.startPick) {
+    if (!paid || !pending.swaps || s.mode === 'daily' || !pending.spare) return 'not_available';
+    if (s.paidRerollUsed) return 'already_used';
+    s.paidRerollUsed = true;
+    pending.paidRerollUsed = true;
+    pending.swaps = pending.swaps.map((n) => n + 1);
+    if (s.ev.has('relicOffer')) s.ev.emit('relicOffer', { options: pending.options, freeRerolls: 0, picksLeft: pending.picksLeft, ...(pending.source === 'start' ? { source: 'start' as const } : {}) });
+    return null;
+  }
   if (paid) {
     if (s.mode === 'daily') return 'not_available';
     if (s.paidRerollUsed) return 'already_used';
@@ -235,11 +319,31 @@ export function cmdRerollRelics(s: Sim, paid: boolean): Fail | null {
   }
   if (paid) s.paidRerollUsed = true;
   else s.freeRerolls--;
-  const options = pending.source === 'capsule' ? rollRelicOffer(s, s.act, pending.options, true) : rollRelicOffer(s, s.offerAct, pending.options);
+  const options = pending.source === 'capsule' ? rollRelicOffer(s, s.act, pending.options, 'capsule') : rollRelicOffer(s, s.offerAct, pending.options);
   pending.options = options;
   pending.freeRerolls = s.freeRerolls;
   pending.paidRerollUsed = s.paidRerollUsed;
   if (s.ev.has('relicOffer')) s.ev.emit('relicOffer', { options, freeRerolls: s.freeRerolls, picksLeft: pending.picksLeft });
+  return null;
+}
+
+/**
+ * One card of the pick swapped for another toy of the offer's rarity (`BattleInit.startPick`), drawn evenly from the `toy` stream, never a toy
+ * on the table; it spends one of the card's swaps (`pending.swaps`). No toy left to swap in: refused, nothing drawn.
+ */
+export function cmdSwapRelic(s: Sim, index: number): Fail | null {
+  if (s.phase === 'won' || s.phase === 'lost') return 'not_in_battle';
+  const pending = s.pending;
+  if (s.phase !== 'choice' || !pending || pending.kind !== 'relic' || !pending.swaps) return 'not_available';
+  const left = pending.swaps[index];
+  if (left === undefined) return 'not_available';
+  if (left <= 0) return 'already_used';
+  const table = pending.options;
+  const spare = spareToys(s, table, pending.source ?? 'stage');
+  if (spare.length === 0) return 'not_available';
+  table[index] = s.rng.toy.pick(spare);
+  pending.swaps[index] = left - 1;
+  if (s.ev.has('relicOffer')) s.ev.emit('relicOffer', { options: table, freeRerolls: pending.freeRerolls, picksLeft: pending.picksLeft, ...(pending.source === 'start' ? { source: 'start' as const } : {}) });
   return null;
 }
 
@@ -399,7 +503,8 @@ function completeAct(s: Sim): void {
   addPurr(s, purr, 'act');
   if (s.ev.has('actClear')) s.ev.emit('actClear', { act: s.act, purr, fish });
   rerollSun(s);
-  if (!openRelicOffer(s, s.act)) {
+  // With the pick before the first wave, stage 1 ends with no pick.
+  if ((s.startPick && s.act === 1) || !openRelicOffer(s, s.act)) {
     s.stage = 'between';
     s.stageTimer = NEXT_WAVE_DELAY;
   }

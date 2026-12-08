@@ -39,7 +39,7 @@ import { BattleEmitter } from './emitter';
 import { incomeRate, updateIncome } from './economy';
 import { updateEnemies } from './enemies';
 import {
-  buildStats, callBonusOf, canReviveNow, cmdCallNext, cmdPickRelic, cmdRerollRelics, cmdRevive, initSun, markSun, openCapsuleToy, rebuildFx,
+  buildStats, callBonusOf, canReviveNow, cmdCallNext, cmdPickRelic, cmdRerollRelics, cmdSwapRelic, cmdRevive, initSun, markSun, openCapsuleToy, openStartPick, rebuildFx,
   revealSun, startWave, targetKilled, updateAlarms, updateWave,
 } from './flow';
 import { updateHazards } from './hazards';
@@ -101,6 +101,10 @@ export class Sim implements BattleApi {
   }
   /** The cats' skills are on (`init.sp` absent or true). When false the whole skill pass is skipped. */
   readonly spOn: boolean;
+  /** `BattleInit.startPick`: a toy pick before the first wave, none after stage 1, picks of one rarity, cards swapped one by one instead of the free reroll. */
+  readonly startPick: boolean;
+  /** Free swaps each card of a toy pick gets under `startPick`: one, none at a stake without a free reroll. */
+  readonly freeSwaps: number;
 
   // ── configuration derived from the init ──
   readonly mode: BattleInit['mode'];
@@ -249,6 +253,7 @@ export class Sim implements BattleApi {
     this.events = this.ev;
     this.mode = init.mode;
     this.spOn = init.sp !== false;
+    this.startPick = init.startPick === true;
     this.chapter = clampInt(init.chapter, 1, CHAPTER_COUNT);
     this.stake = clampInt(init.stake, 0, 5);
     this.endless = init.mode === 'endless';
@@ -316,7 +321,8 @@ export class Sim implements BattleApi {
     this.purr = train.startPurr + (init.bonusPurr ?? 0);
     this.tutorialFree = init.mode === 'tutorial' ? TUTORIAL_SCRIPT.length : 0;
     this.tutorialOffer = init.mode === 'tutorial';
-    this.freeRerolls = this.rules.freeRerolls;
+    this.freeSwaps = this.rules.freeRerolls > 0 ? 1 : 0;
+    this.freeRerolls = this.startPick ? 0 : this.rules.freeRerolls;
     this.paidRerollUsed = daily;
 
     if (snap) this.restore(snap);
@@ -328,6 +334,7 @@ export class Sim implements BattleApi {
     refreshLaser(this);
     this.laser.cooldown = 0;
     refresh(this);
+    if (!snap && this.startPick) openStartPick(this);
   }
 
   /** Puts the wave-start save back: the run waits in prep with an empty field, then starts that wave. */
@@ -527,6 +534,10 @@ export class Sim implements BattleApi {
 
   rerollRelics(paid: boolean): Fail | null {
     return cmdRerollRelics(this, paid);
+  }
+
+  swapRelic(index: number): Fail | null {
+    return cmdSwapRelic(this, index);
   }
 
   revive(): Fail | null {

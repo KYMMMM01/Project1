@@ -3,7 +3,7 @@
  * their own behaviour (tunnel, nine lives, shooting star, feeder, sardine crate...) are switched on by
  * their fx field and handled in sim/flow.ts and sim/combat.ts.
  */
-import { RELIC_IDS, type RelicDef, type RelicId } from '../api';
+import { RELIC_IDS, type BattleMode, type RelicDef, type RelicId } from '../api';
 import { t } from '@/core/i18n';
 import { RELIC_RARITY } from './roster';
 import type { RelicFx, RelicSpec } from './types';
@@ -41,6 +41,25 @@ const SPECS: Record<RelicId, RelicSpec> = {
   royal_crown: { id: 'royal_crown', fx: { royalDamage: 0.5 }, args: { a: 50 } },
   hourglass: { id: 'hourglass', fx: { bossTime: 15, spawnSlow: 0.1 }, args: { a: 15 } },
 };
+
+/**
+ * The toys the pick before the first wave draws from (`BattleInit.startPick`): the ones that set how a run is played, not a stat bonus. Its
+ * cards are of one rarity (`START_RARITY_WEIGHTS`), drawn evenly inside it, and only those the player has unlocked. A rarity needs a toy
+ * more than the cards of a pick for a card to be swapped: at least four each.
+ */
+export const START_TOYS: readonly RelicId[] = [
+  // rare
+  'cat_tower', 'kneading_cushion', 'snack_stick', 'window_perch', 'glass_marble',
+  // epic
+  'cat_tunnel', 'twin_bells', 'sardine_crate', 'heating_pad',
+  // legendary
+  'sunny_spot', 'nine_lives', 'shooting_star', 'golden_catnip', 'royal_crown',
+];
+
+/** The modes whose runs get the pick before the first wave (`BattleInit.startPick`): the tutorial and the gold dungeon keep the shop after every stage. */
+export function startPickOn(mode: BattleMode): boolean {
+  return mode === 'chapter' || mode === 'daily' || mode === 'endless';
+}
 
 /** Relics that answer the trait an act introduces; the offer after the previous act favours them. */
 export const COUNTER_RELICS: Readonly<Record<string, readonly RelicId[]>> = {

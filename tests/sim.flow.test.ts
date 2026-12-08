@@ -4,7 +4,7 @@ import { createBot } from '@/game/sim/bots';
 import { createBattle } from '@/game/sim/create';
 import { SIM_VERSION } from '@/game/sim/snapshot';
 import { BASE_FISH_PER_SECOND, CHAPTER_HP_MULT, FIRST_SUN_CELLS, START_FISH, SUN_CELLS, TICK } from '@/game/data/balance';
-import { COUNTER_RELICS } from '@/game/data/relics';
+import { COUNTER_RELICS, START_TOYS } from '@/game/data/relics';
 import { STAKE_STEPS } from '@/game/data/stakes';
 import { RELIC_RARITY } from '@/game/data/roster';
 import { actFeatures, scriptFor, waveEntries } from '@/game/data/waves';
@@ -410,6 +410,179 @@ describe('act clear, sunbeams and relic offers', () => {
     expect(daily.rerollRelics(true)).toBe('not_available');
     expect(daily.rerollRelics(false)).toBeNull();
     expect(daily.rerollRelics(false)).toBe('already_used');
+  });
+});
+
+describe('the toy pick before the first wave (startPick)', () => {
+  type Offer = { options: RelicId[]; swaps?: number[]; spare?: number };
+  const offer = (sim: Sim): RelicId[] => (sim.pending as Offer).options;
+  const swaps = (sim: Sim): number[] | undefined => (sim.pending as Offer).swaps;
+  const rarities = (ids: readonly RelicId[]): string[] => [...new Set(ids.map((id) => RELIC_RARITY[id]))];
+  function clearAct(sim: Sim, wave: number): void {
+    enter(sim, wave);
+    advance(sim, 1.1);
+    killBoss(sim);
+    advance(sim, 1.3);
+  }
+  /** A run past its start pick, at the offer after stage 2. */
+  function atStage2(over: Parameters<typeof newSim>[0] = {}): Sim {
+    const sim = newSim({ startPick: true, ...over });
+    sim.pickRelic(0);
+    clearAct(sim, 8);
+    return sim;
+  }
+
+  it('opens before the first wave with three start toys of one rarity, holds the clock, and hands the run back to the prep', () => {
+    const sim = newSim({ startPick: true });
+    const starts = record(sim, 'waveStart');
+    expect(sim.phase).toBe('choice');
+    expect(sim.pending).toMatchObject({ kind: 'relic', source: 'start', picksLeft: 1, freeRerolls: 0, paidRerollUsed: false, swaps: [1, 1, 1] });
+    const options = offer(sim).slice();
+    expect(new Set(options).size).toBe(3);
+    expect(rarities(options)).toHaveLength(1);
+    for (const id of options) expect(START_TOYS).toContain(id);
+    sim.step(5);
+    expect(sim.time).toBe(0);
+    expect(sim.pickRelic(2)).toBeNull();
+    expect(sim.relics).toEqual([options[2]]);
+    expect(sim.phase).toBe('prep');
+    expect(sim.pending).toBeNull();
+    advance(sim, 2.9);
+    expect(starts).toHaveLength(0);
+    advance(sim, 0.2);
+    expect(starts).toHaveLength(1);
+    expect(starts[0]!.wave).toBe(1);
+  });
+
+  it('draws the start rarity among those with a start toy for every card, and every toy of them shows up', () => {
+    const seen = new Set<RelicId>();
+    const kinds = new Set<string>();
+    for (let seed = 1; seed <= 80; seed++) {
+      const options = offer(newSim({ seed, startPick: true }));
+      for (const id of options) seen.add(id);
+      for (const r of rarities(options)) kinds.add(r);
+    }
+    const full = (['rare', 'epic', 'legendary'] as const).filter((r) => START_TOYS.filter((id) => RELIC_RARITY[id] === r).length >= 3);
+    expect([...kinds].sort()).toEqual([...full].sort());
+    expect([...seen].sort()).toEqual(START_TOYS.filter((id) => full.includes(RELIC_RARITY[id] as (typeof full)[number])).sort());
+  });
+
+  it('is one pick on a toy box day, offers fewer cards rather than mix rarities, and is skipped with no start toy unlocked', () => {
+    const box = newSim({ mode: 'daily', modifiers: ['toy_box'], startPick: true });
+    expect(box.pending).toMatchObject({ source: 'start', picksLeft: 1, paidRerollUsed: true });
+    const few = newSim({ startPick: true, loadout: { unitLevels: {}, training: {}, relicPool: ['cat_tower', 'snack_stick', 'shooting_star', 'yarn_ball'] } });
+    const options = offer(few);
+    expect(rarities(options)).toHaveLength(1);
+    expect(options.length).toBe(RELIC_RARITY[options[0]!] === 'rare' ? 2 : 1);
+    const none = newSim({ startPick: true, loadout: { unitLevels: {}, training: {}, relicPool: ['yarn_ball'] } });
+    expect(none.pending).toBeNull();
+    expect(none.phase).toBe('prep');
+  });
+
+  it('ends stage 1 with no pick and keeps the pick after stage 2, of one rarity, with a swap for each card', () => {
+    const sim = newSim({ startPick: true });
+    sim.pickRelic(0);
+    const offers = record(sim, 'relicOffer');
+    clearAct(sim, 4);
+    expect(sim.pending).toBeNull();
+    expect(offers).toHaveLength(0);
+    expect(sim.phase).toBe('wave');
+    const starts = record(sim, 'waveStart');
+    advance(sim, 1.1);
+    expect(starts[0]!.wave).toBe(5);
+    clearAct(sim, 8);
+    expect(sim.pending).toMatchObject({ source: 'stage', freeRerolls: 0, swaps: [1, 1, 1] });
+    expect((sim.pending as Offer).spare).toBeGreaterThan(0);
+    expect(offers[0]).toEqual({ options: offer(sim), freeRerolls: 0, picksLeft: 1 });
+    for (let seed = 1; seed <= 30; seed++) expect(rarities(offer(atStage2({ seed }))), `seed ${seed}`).toHaveLength(1);
+  });
+
+  it('keeps the slot for a toy that answers the next stage when one is of the offer\'s rarity', () => {
+    let kept = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const sim = atStage2({ seed });
+      const options = offer(sim);
+      const counters = actFeatures(1, 3).flatMap((f) => COUNTER_RELICS[f] ?? [])
+        .filter((r) => RELIC_RARITY[r] === RELIC_RARITY[options[0]!] && !sim.relics.includes(r));
+      if (counters.length === 0) continue;
+      expect(options.some((o) => counters.includes(o)), `seed ${seed}`).toBe(true);
+      kept++;
+    }
+    expect(kept).toBeGreaterThan(0);
+  });
+
+  it('swaps a card for another of its rarity that is not on the table, once, and the paid reroll gives every card one more swap', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const sim = atStage2({ seed });
+      const offers = record(sim, 'relicOffer');
+      const before = offer(sim).slice();
+      expect(sim.swapRelic(1)).toBeNull();
+      const after = offer(sim);
+      expect(after[0]).toBe(before[0]);
+      expect(after[2]).toBe(before[2]);
+      expect(before).not.toContain(after[1]);
+      expect(RELIC_RARITY[after[1]!]).toBe(RELIC_RARITY[before[0]!]);
+      expect(swaps(sim)).toEqual([1, 0, 1]);
+      expect(offers.at(-1)).toEqual({ options: after, freeRerolls: 0, picksLeft: 1 });
+      expect(sim.swapRelic(1)).toBe('already_used');
+      expect(sim.swapRelic(3)).toBe('not_available');
+      expect(sim.rerollRelics(false)).toBe('not_available');
+      expect(sim.rerollRelics(true)).toBeNull();
+      expect(offer(sim)).toEqual(after);
+      expect(swaps(sim)).toEqual([2, 1, 2]);
+      expect(sim.rerollRelics(true)).toBe('already_used');
+      expect(sim.swapRelic(1)).toBeNull();
+      expect(swaps(sim)).toEqual([2, 0, 2]);
+    }
+  });
+
+  it('refuses a swap and the paid swaps when no toy of the rarity is left, and draws nothing for it', () => {
+    // The start toys have three of a rarity at most today: nothing to swap in at the start.
+    const sim = newSim({ startPick: true, loadout: { unitLevels: {}, training: {}, relicPool: ['cat_tower', 'snack_stick', 'kneading_cushion'] } });
+    expect(sim.pending).toMatchObject({ swaps: [1, 1, 1], spare: 0 });
+    const toy = sim.rng.toy.state;
+    expect(sim.swapRelic(0)).toBe('not_available');
+    expect(sim.rerollRelics(true)).toBe('not_available');
+    expect(sim.rng.toy.state).toBe(toy);
+    expect(sim.pending).toMatchObject({ swaps: [1, 1, 1], paidRerollUsed: false });
+  });
+
+  it('keeps the swaps in step with the cards of a two-pick offer, and has no paid swaps in the daily', () => {
+    const box = atStage2({ mode: 'daily', modifiers: ['toy_box'] });
+    expect(box.rerollRelics(true)).toBe('not_available');
+    expect(box.swapRelic(2)).toBeNull();
+    expect(box.pickRelic(0)).toBeNull();
+    expect(swaps(box)).toEqual([1, 0]);
+    expect(box.swapRelic(1)).toBe('already_used');
+    expect(box.swapRelic(0)).toBeNull();
+  });
+
+  it('has no free swaps at stake 5 but sells them, and none at all without startPick', () => {
+    const hard = atStage2({ stake: 5 });
+    expect(offer(hard)).toHaveLength(2);
+    expect(swaps(hard)).toEqual([0, 0]);
+    expect(hard.swapRelic(0)).toBe('already_used');
+    expect(hard.rerollRelics(true)).toBeNull();
+    expect(swaps(hard)).toEqual([1, 1]);
+    expect(hard.swapRelic(0)).toBeNull();
+    const old = newSim();
+    expect(old.pending).toBeNull();
+    clearAct(old, 4);
+    expect(swaps(old)).toBeUndefined();
+    expect(old.swapRelic(0)).toBe('not_available');
+  });
+
+  it('is not opened again by a resumed run, which keeps the toy it picked', () => {
+    const sim = newSim({ startPick: true });
+    sim.pickRelic(0);
+    const toy = sim.relics[0];
+    advance(sim, 3.05);
+    const snap = sim.snapshot()!;
+    expect(snap.wave).toBe(1);
+    const copy = createBattle(initOf({ startPick: true }), snap) as Sim;
+    expect(copy.pending).toBeNull();
+    expect(copy.phase).toBe('prep');
+    expect(copy.relics).toEqual([toy]);
   });
 });
 

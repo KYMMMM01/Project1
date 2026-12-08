@@ -22,7 +22,7 @@ export {
 } from './data/spSkills';
 export { spArgs, spArgsOfRow, spDescKey, spGuideFacts, spLaterText, spTexts, spTextsOfUnit, type SpArgs, type SpTexts } from './data/spTexts';
 export { enemyDef, enemySpec, allEnemyDefs, bossSpec, BOSS_SPECS, budgetMult, isWaveTarget } from './data/enemies';
-export { relicDef, relicSpec, allRelicDefs, COUNTER_RELICS } from './data/relics';
+export { relicDef, relicSpec, allRelicDefs, COUNTER_RELICS, START_TOYS, startPickOn } from './data/relics';
 export { classDef, allClassDefs, synergyTier, tierForDistinct, SYNERGY, SYNERGY_SPECIAL } from './data/classes';
 export { chapterWaves, scriptFor, waveEntries, entriesBudget, waveKindOf, actOf, actFeatures } from './data/waves';
 export { stakeControlText, stakeRules, stakeText, STAKE_STEPS } from './data/stakes';
