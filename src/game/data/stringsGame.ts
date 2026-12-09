@@ -149,7 +149,7 @@ addStrings('ko', {
   'stake.2': '스테이지를 깰 때 받는 골골이 {a}개로 줄어요.',
   'stake.3': '소환 비용 +{a}%',
   'stake.4': '보스·정예 제한 시간 −{a}초',
-  'stake.5': '장난감 선택지가 {a}개로 줄고 무료 다시 뽑기가 없어요. 정예와 보스의 체력이 {b}% 늘어요.',
+  'stake.5': '장난감 선택지가 {a}개로 줄고 무료 바꾸기가 없어요. 정예와 보스의 체력이 {b}% 늘어요.',
   'stake.ctrl': '정예·보스는 둔화가 {a}%까지만 통하고, 정예는 기절·얼림 시간이 {b}%로 줄어요.',
 
   // training ground
@@ -308,7 +308,7 @@ addStrings('en', {
   'stake.2': 'Clearing a stage pays {a} purr.',
   'stake.3': 'Summon cost +{a}%',
   'stake.4': 'Boss and elite time limit -{a} s',
-  'stake.5': 'Toy offers shrink to {a} choices with no free reroll, and elites and bosses have {b}% more health.',
+  'stake.5': 'Toy offers shrink to {a} choices with no free swaps, and elites and bosses have {b}% more health.',
   'stake.ctrl': 'Elites and bosses take slows only up to {a}%, and elites are stunned or frozen for just {b}% as long.',
 
   'training.start_fish.name': 'Solid Start',

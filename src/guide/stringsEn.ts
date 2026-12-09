@@ -82,7 +82,7 @@ export const EN: Record<string, string> = {
   'guide.acts.title': 'Stages and waves',
   'guide.acts.teach': '{actLen} waves make a stage. Each stage ends with rewards.',
   'guide.acts.full':
-    'Enemies arrive wave by wave. {actLen} waves make a stage, and a chapter is {acts} stages, {waves} waves.\nWhen a stage ends you get fish and purr and choose a toy. The special tiles move to new places.\nThe small cards at the top show the next wave. Tap one to learn about that enemy.',
+    'Enemies arrive wave by wave. {actLen} waves make a stage, and a chapter is {acts} stages, {waves} waves.\nWhen a stage ends you get fish and purr, and after every stage but the first you also choose a toy. The special tiles move to new places.\nThe small cards at the top show the next wave. Tap one to learn about that enemy.',
 
   'guide.lose_gauge.title': 'Losing: too many enemies',
   'guide.lose_gauge.teach': 'If this bar stays full you lose. Thin them out!',
@@ -190,12 +190,12 @@ export const EN: Record<string, string> = {
   'guide.toys.title': 'Toys',
   'guide.toys.teach': 'Pick a toy. It helps for the whole run.',
   'guide.toys.full':
-    'After every stage {options} toys appear and you keep one. Your toys gather in the top row and help for the rest of the run.\nToys have ranks like cats. Early stages offer {early}, the middle stages {mid}, the late stages {late}.\nOne of them usually answers the enemies of the next stage. Tap a toy in the top row to read its effect again.',
+    "Before the run starts, and when each stage but the first ends, {options} toys appear and you keep one. Your toys gather in the top row and help for the rest of the run.\nToys have ranks like cats, and the toys of one offer all share a rank. The start offers only toys that change how the run plays, with ranks {start}. After a stage, early stages offer {early}, the middle stages {mid}, the late stages {late}.\nAfter a stage, if the rank drawn has a toy that answers the next stage's enemies, one card is that toy. Tap a toy in the top row to read its effect again.",
 
-  'guide.toy_reroll.title': 'Toy reroll',
-  'guide.toy_reroll.teach': 'Not happy with the toys? Roll them again.',
+  'guide.toy_reroll.title': 'Toy swap',
+  'guide.toy_reroll.teach': "Don't like a card? Swap it for another toy.",
   'guide.toy_reroll.full':
-    'The reroll button on the toy screen swaps the offer for different toys. You get {free} free reroll per run.\nAfter that you can reroll once more by watching an ad or paying {gems} gems.',
+    'Each toy card has a Swap tab under it. It turns that card alone into another toy of the same rank, once per card for free. Butler level {stake} has no free swaps.\nUse the One more each button, watching an ad or paying {gems} gems, to swap every card on screen once more. It works once per run, and not in the daily challenge.',
 
   'guide.stakes.title': 'Butler levels',
   'guide.stakes.teach': 'Clear a chapter to unlock a harder level.',

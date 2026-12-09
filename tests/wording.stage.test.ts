@@ -29,7 +29,7 @@ const STAGE_KEYS: Record<string, Record<string, number | string>> = {
   'guide.acts.full': { actLen: 4, acts: 6, waves: 24 },
   'guide.purr.full': { elite: 1, boss: 2, act: 2, molt: 1, awaken: 10 },
   'guide.sun.full': { cells: 5, kinds: 'x' },
-  'guide.toys.full': { options: 3, early: 'a', mid: 'b', late: 'c' },
+  'guide.toys.full': { options: 3, start: 'd', early: 'a', mid: 'b', late: 'c' },
   'hud.wave': { act: 3, wave: 12, total: 24 },
   'hud.waveOpen': { act: 3, wave: 12 },
   'hud.pause.where': { act: 3, wave: 12, total: 24 },
