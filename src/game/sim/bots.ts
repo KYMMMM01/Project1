@@ -58,12 +58,40 @@ function emptyCount(b: BattleApi): number {
   return n;
 }
 
+/**
+ * Takes the best-scored card. Under `BattleInit.startPick` it first swaps every other card while it has swaps (`pending.swaps`): the best card
+ * is never swapped, so the best score on the table never drops. With swaps each toy is scored once per pick, so a score with noise in it stays
+ * put between swaps; a pick without any swap scores as it always did (two draws per comparison), so the runs without startPick replay unchanged.
+ */
 function pickRelicByScore(b: BattleApi, score: (id: RelicId) => number): void {
   const p = b.pending;
   if (!p || p.kind !== 'relic') return;
+  if (!p.spare || !p.swaps?.some((n) => n > 0)) {
+    b.pickRelic(bestCard(p.options, score));
+    return;
+  }
+  const scores = new Map<RelicId, number>();
+  const of = (id: RelicId): number => {
+    let v = scores.get(id);
+    if (v === undefined) scores.set(id, (v = score(id)));
+    return v;
+  };
+  for (;;) {
+    const q = b.pending;
+    if (!q || q.kind !== 'relic') return;
+    const best = bestCard(q.options, of);
+    const swap = q.swaps?.findIndex((n, i) => i !== best && n > 0) ?? -1;
+    if (swap < 0 || b.swapRelic(swap)) {
+      b.pickRelic(best);
+      return;
+    }
+  }
+}
+
+function bestCard(options: readonly RelicId[], score: (id: RelicId) => number): number {
   let best = 0;
-  for (let i = 1; i < p.options.length; i++) if (score(p.options[i] as RelicId) > score(p.options[best] as RelicId)) best = i;
-  b.pickRelic(best);
+  for (let i = 1; i < options.length; i++) if (score(options[i] as RelicId) > score(options[best] as RelicId)) best = i;
+  return best;
 }
 
 function mergeAny(b: BattleApi, allow: (id: UnitId, count: number) => boolean): boolean {

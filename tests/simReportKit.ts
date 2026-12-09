@@ -1,6 +1,7 @@
 /** Shared by the balance report: batches of bot runs and their summary statistics. */
 import { SKILLS_ON } from '@/core/skillSwitch';
 import { RELIC_IDS, UNIT_IDS, type BattleInit, type ClassId, type UnitId } from '@/game/api';
+import { startPickOn } from '@/game/data/relics';
 import { BASE_UNIT_IDS, unitClass } from '@/game/data/roster';
 import type { BotPolicy } from '@/game/sim/bots';
 import { playRun, type RunOptions, type RunResult } from '@/game/sim/runner';
@@ -19,9 +20,22 @@ export function spFromEnv(env: Record<string, string | undefined> = process.env)
   throw new Error(`SIM_SP must be 0 or 1, not "${v}"`);
 }
 
+/**
+ * Whether the report plays with the pick before the first wave (`BattleInit.startPick`): `SIM_START_PICK=1` with it in the modes the app
+ * gives it to (`startPickOn`), `0` or absent without it, so the tables stay comparable with the documented numbers. Anything else stops the
+ * report. Tables printed with it say `[start pick]` in their title (`printTable`), the gold dungeon's too, though its runs have no start pick.
+ */
+export function startPickFromEnv(env: Record<string, string | undefined> = process.env): boolean {
+  const v = env.SIM_START_PICK;
+  if (v === undefined || v === '' || v === '0') return false;
+  if (v === '1') return true;
+  throw new Error(`SIM_START_PICK must be 0 or 1, not "${v}"`);
+}
+
 export function loadoutInit(seed: number, chapter: number, stake: number, level: number, mode: BattleInit['mode'] = 'chapter'): BattleInit {
   const unitLevels = Object.fromEntries(BASE_UNIT_IDS.map((id) => [id, level]));
-  return { seed, mode, chapter, stake, loadout: { unitLevels, training: {}, relicPool: [...RELIC_IDS] }, ...spFromEnv() };
+  const startPick = startPickFromEnv() && startPickOn(mode);
+  return { seed, mode, chapter, stake, loadout: { unitLevels, training: {}, relicPool: [...RELIC_IDS] }, ...spFromEnv(), ...(startPick ? { startPick } : {}) };
 }
 
 export function median(values: number[]): number {
@@ -155,12 +169,12 @@ export function pct(v: number): string {
   return `${(v * 100).toFixed(0)}%`;
 }
 
-/** Plain aligned table for the console. The title always ends with `[skills on]` or `[skills off]`: what the runs were played with. */
+/** Plain aligned table for the console. The title always ends with `[skills on]` or `[skills off]`, and `[start pick]` with `SIM_START_PICK=1`: what the runs were played with. */
 export function printTable(title: string, head: string[], rows: (string | number)[][]): void {
   const cells = [head, ...rows.map((r) => r.map(String))];
   const widths = head.map((_, c) => Math.max(...cells.map((r) => (r[c] as string).length)));
   const line = (r: string[]): string => r.map((v, c) => v.padEnd(widths[c] as number)).join('  ');
-  const out = [`\n== ${title} [skills ${spFromEnv().sp ? 'on' : 'off'}] ==`, line(head), ...rows.map((r) => line(r.map(String)))];
+  const out = [`\n== ${title} [skills ${spFromEnv().sp ? 'on' : 'off'}]${startPickFromEnv() ? ' [start pick]' : ''} ==`, line(head), ...rows.map((r) => line(r.map(String)))];
   process.stdout.write(`${out.join('\n')}\n`);
 }
 
