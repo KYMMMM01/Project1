@@ -9,7 +9,8 @@
  * The screen lives as long as the battle: the HUD builds it hidden while the act's last wave is on (`idle`), draws its parts and a photo frame
  * for every rarity once into a target nobody sees (`prewarm`), and shows it when the offer comes, so the offer has only three cards to fill
  * (the toy, its name, tag and text) and a first opening is not 80 ms of paper, glyphs and uploads in one frame. Between acts it goes back to
- * sleep instead of being destroyed.
+ * sleep instead of being destroyed. The pick before the first wave comes with the battle, so that one is built in the frame that builds the scene
+ * (under the transition's cover) and the act offers after it find the same screen.
  */
 import { Container, Graphics, type FederatedPointerEvent, type Rectangle } from 'pixi.js';
 import { audio } from '@/audio';
@@ -84,8 +85,9 @@ const RARITIES: readonly ToyRarity[] = ['common', 'rare', 'epic', 'legendary'];
 /** The places a card can have on the screen: an offer has three. */
 const SLOTS: readonly number[] = [0, 1, 2];
 
-/** What the first offer of a run looks like to the reroll button (one free reroll): the one drawn ahead of time. */
+/** What the first offer of a run looks like to the header and the reroll bar, drawn ahead of time: one free reroll, or with card swaps (`BattleInit.startPick`) none and a swap on every card. */
 const FIRST_OFFER: RelicPending = { kind: 'relic', options: [], freeRerolls: 1, picksLeft: 1, paidRerollUsed: false };
+const FIRST_SWAP_OFFER: RelicPending = { ...FIRST_OFFER, freeRerolls: 0, swaps: [1, 1, 1], spare: 1 };
 
 /** One strip of tape per card, a different print for each rarity so a row of cards is never one flat colour. */
 const TAPE: Record<ToyRarity, { name: TapeName; pattern: 'dots' | 'gingham' | 'stripes' }> = {
@@ -180,22 +182,36 @@ export class RelicScreen {
 
   /**
    * The work that makes the first opening cheap, as pieces small enough for the warm-up queue (src/fx/warm.ts), each safe to run at any time before
-   * the offer or never: the screen's own paper and header, the reroll button, then one photo frame per rarity and slot (4 x 3), each drawn once into
-   * a hidden target.
+   * the offer or never: the screen's own paper and header, the reroll bar, one photo frame per rarity and slot (4 x 3), each drawn once into
+   * a hidden target, and with card swaps the two kinds of swap tab, drawn once and let go.
    */
   prewarm(): Array<() => void> {
+    const first = this.env.battle.init.startPick ? FIRST_SWAP_OFFER : FIRST_OFFER;
     const steps: Array<() => void> = [
       () => {
         if (this.dead || this.shown) return;
-        this.ensureHead(null);
+        this.ensureHead(first);
         renderOnce(this.scaffold);
       },
       () => {
         if (this.dead || this.shown) return;
-        this.buildReroll(FIRST_OFFER);
+        // The bar an earlier offer of this battle left is the one the next offer wants (free rerolls and the paid one count for the whole run); a capsule's left none.
+        if (!this.rerollSig || this.rerollSig === 'capsule') this.buildReroll(first);
         renderOnce(this.scaffold.actionBar);
       },
     ];
+    if (this.env.battle.init.startPick) {
+      // A label's text is cached per button (its style is its own), so the tabs are let go: their icon and font are ready, and their textures
+      // go back to the pool for the offer's own tabs.
+      steps.push(() => {
+        if (this.dead) return;
+        for (const left of [1, 0]) {
+          const tab = swapTab(left);
+          renderOnce(tab);
+          tab.destroy({ children: true });
+        }
+      });
+    }
     for (const rarity of RARITIES) {
       for (const slot of SLOTS) {
         steps.push(() => {
@@ -373,11 +389,7 @@ export class RelicScreen {
    * wears the count; one with none keeps the tab greyed, so a spent swap reads as spent and not as gone.
    */
   private swapControl(card: PressCard, i: number, left: number): void {
-    const on = left > 0;
-    const btn = new Button({
-      icon: 'reroll', style: 'info', enabled: on, disabledMark: 'none', badge: left > 1 ? left : undefined,
-      label: t(on ? 'hud.relic.swapTap' : 'hud.relic.swapUsed'), width: TAB_W, height: TAB_H, fontSize: 28,
-    });
+    const btn = swapTab(left);
     btn.position.set(CARD_W / 2 - 40 - TAB_W / 2, CARD_H / 2 + TAB_H / 2 - TAB_IN);
     // The card's hit area would prune the half of the tab below it.
     const own = card.hitArea as Rectangle;
@@ -650,4 +662,13 @@ export class RelicScreen {
     this.frames.clear();
     if (!this.scaffold.destroyed) this.scaffold.destroy({ children: true });
   }
+}
+
+/** A card's swap tab on its own: `left` swaps on it. */
+function swapTab(left: number): Button {
+  const on = left > 0;
+  return new Button({
+    icon: 'reroll', style: 'info', enabled: on, disabledMark: 'none', badge: left > 1 ? left : undefined,
+    label: t(on ? 'hud.relic.swapTap' : 'hud.relic.swapUsed'), width: TAB_W, height: TAB_H, fontSize: 28,
+  });
 }
