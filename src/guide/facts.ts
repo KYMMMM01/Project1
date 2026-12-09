@@ -7,9 +7,9 @@ import type { ClassId, EnemyId, RarityId, SpecialCellId, UnitId } from '@/game';
 import {
   ACT_LENGTH, ACT_PURR, AWAKEN_COST, AWAKEN_MIN_TIER, BASE_FISH_PER_SECOND, BOSS_FISH, BOSS_LIMITS, BOSS_PURR, CALL_FISH_MAX, CALL_FISH_PER_SECOND, CHAPTER_ACTS,
   CHAPTER_WAVES, CLASS_UPGRADE_BONUS, CLASS_UPGRADE_COSTS, DAILY_UNIT_LEVEL, DAILY_WAVES, DANGER_ALARM, DANGER_CAUTION,
-  ELITE_FISH, ELITE_LIMITS, ELITE_PURR, ENDLESS_GROWTH, ENDLESS_LATE_FROM, ENDLESS_LATE_GROWTH, ENEMY_CAP, FREE_REROLLS, HAZARD_WARNING, LASER_COOLDOWN, LASER_DURATION,
+  ELITE_FISH, ELITE_LIMITS, ELITE_PURR, ENDLESS_GROWTH, ENDLESS_LATE_FROM, ENDLESS_LATE_GROWTH, ENEMY_CAP, HAZARD_WARNING, LASER_COOLDOWN, LASER_DURATION,
   LASER_VULNERABLE, LEVEL_DAMAGE_STEP, MOLT_COSTS, MOLT_LIMIT, OFFER_EVERY, OFFER_OPTIONS, OVERFLOW_GRACE, PITY_LIMIT, PITY_MAX, PITY_STEP,
-  RELIC_RARITY_WEIGHTS, REVIVE_BOSS_HP_CUT, REVIVE_BOSS_TIME, REVIVE_CAP_FRACTION, SELL_FISH, SELL_PURR, START_FISH, SUMMON_BASE,
+  RELIC_RARITY_WEIGHTS, REVIVE_BOSS_HP_CUT, REVIVE_BOSS_TIME, REVIVE_CAP_FRACTION, SELL_FISH, SELL_PURR, START_FISH, START_RARITY_WEIGHTS, SUMMON_BASE,
   SUMMON_CAP, SUMMON_GRADE_COSTS, SUMMON_ODDS, SUMMON_STEP, SUN_CELLS, SYNERGY_TIER_AT,
 } from '@/game/data/balance';
 import { specialCellName, specialCellText } from '@/game/data/cells';
@@ -134,11 +134,12 @@ const BUILDERS: Partial<Record<TopicId, () => Facts>> = {
   speed: () => ({ fast: speedSteps(false, false).at(-1) as number, faster: speedSteps(true, false).at(-1) as number }),
   toys: () => ({
     options: OFFER_OPTIONS,
+    start: weightText(START_RARITY_WEIGHTS),
     early: weightText(RELIC_RARITY_WEIGHTS[0] as readonly number[]),
     mid: weightText(RELIC_RARITY_WEIGHTS[1] as readonly number[]),
     late: weightText(RELIC_RARITY_WEIGHTS[2] as readonly number[]),
   }),
-  toy_reroll: () => ({ free: FREE_REROLLS, gems: OFFERS.relic_reroll.gems }),
+  toy_reroll: () => ({ stake: MAX_STAKE, gems: OFFERS.relic_reroll.gems }),
   stakes: () => ({
     max: MAX_STAKE, reward: pct(STAKE_STEP), s1: closed(stakeText(1)), s2: closed(stakeText(2)), s3: closed(stakeText(3)), s4: closed(stakeText(4)), s5: closed(stakeText(5)),
     // The control line of each level (it follows the level's rule in the same paragraph): elites and bosses take less of a slow, elites a shorter stun.
