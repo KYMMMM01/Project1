@@ -137,7 +137,7 @@ import { RelicScreen } from '../src/view/hud/screens/RelicScreen';
 
 type Offer = string[];
 interface FakeEnv {
-  battle: { pending: unknown; act: number; init: { mode: string } };
+  battle: { pending: unknown; act: number; init: { mode: string; startPick?: boolean } };
   ctx: { command: (name: string, fn: () => unknown) => unknown; anchor: () => { x: number; y: number } };
   sandbox: boolean;
   tutorial: boolean;
@@ -347,6 +347,53 @@ describe('the toy screen', () => {
       s.render();
       advance(0.2);
       expect(bar.children[0]).not.toBe(button);
+    });
+
+    it('leaves the bar an earlier offer of the battle left: the next offer wants the same one', () => {
+      const e = env();
+      const s = new RelicScreen(e as never, undefined, true);
+      // The free reroll is spent, and the paid one has no button here (offerRoute is 'none' in this file): the bar is empty.
+      e.battle.pending = offer(['common:a', 'rare:b', 'epic:c'], 0);
+      s.open();
+      advance(0.2);
+      e.battle.pending = null;
+      s.render();
+      for (const hide of kit.hides) hide();
+      s.prewarm()[1]?.();
+      // Not the free reroll of a first offer.
+      expect(scaffoldOf(s).actionBar.children).toHaveLength(0);
+    });
+
+    it('with card swaps draws the header and the bar of an offer that swaps and has no free reroll, and that offer keeps them', () => {
+      const e = env();
+      e.battle.init.startPick = true;
+      const s = new RelicScreen(e as never, undefined, true);
+      const [head, bar] = s.prewarm();
+      head?.();
+      bar?.();
+      const line = (s as unknown as { head: { line: { text: string } } }).head.line;
+      expect(line.text).toBe('hud.relic.oneSwap');
+      const marker = new Container();
+      scaffoldOf(s).actionBar.addChild(marker);
+      e.battle.pending = { ...(offer(['common:a', 'rare:b', 'epic:c'], 0) as object), source: 'stage', swaps: [1, 1, 1], spare: 5 };
+      s.open();
+      advance(0.2);
+      // The bar was not built again for the offer.
+      expect(marker.destroyed).toBe(false);
+      expect(line.text).toBe('hud.relic.oneSwap');
+    });
+
+    it('with card swaps draws the two kinds of swap tab once into the hidden target and lets them go', () => {
+      const e = env();
+      e.battle.init.startPick = true;
+      const s = new RelicScreen(e as never, undefined, true);
+      const steps = s.prewarm();
+      expect(steps).toHaveLength(1 + 1 + 1 + 4 * 3);
+      for (const step of steps) step();
+      const label = (c: unknown): string => (c as { opts?: { label?: string } }).opts?.label ?? '';
+      const tabs = kit.drawn.filter((c) => label(c).startsWith('hud.relic.swap')) as Container[];
+      expect(tabs.map(label)).toEqual(['hud.relic.swapTap', 'hud.relic.swapUsed']);
+      expect(tabs.every((t) => t.destroyed)).toBe(true);
     });
   });
 });
