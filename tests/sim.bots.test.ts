@@ -108,4 +108,40 @@ describe('balance bots under the fixed class lines', () => {
     }
     expect(molts).toBeGreaterThan(0);
   });
+
+  it('under startPick spends the swaps of every card but the one it takes, and takes a card without swapping where there are none (stake 5)', () => {
+    for (const policy of ['merge', 'synergy'] as BotPolicy[]) {
+      for (const stake of [0, 5]) {
+        let swapped = 0;
+        for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+          const battle = createBattle(initOf({ seed, stake, startPick: true }));
+          expect(battle.pending?.kind === 'relic' && battle.pending.source).toBe('start');
+          const swapRelic = battle.swapRelic.bind(battle);
+          const pickRelic = battle.pickRelic.bind(battle);
+          let leftAtPick: number[] = [];
+          let picked = -1;
+          battle.swapRelic = (i) => {
+            const fail = swapRelic(i);
+            expect(fail).toBeNull();
+            swapped++;
+            return fail;
+          };
+          battle.pickRelic = (i) => {
+            const p = battle.pending;
+            if (p?.kind === 'relic') leftAtPick = [...(p.swaps ?? [])];
+            picked = i;
+            return pickRelic(i);
+          };
+          createBot(policy, seed + 7).choose(battle);
+          expect(battle.phase).not.toBe('choice');
+          expect(battle.relics).toHaveLength(1);
+          leftAtPick.forEach((n, i) => {
+            if (i !== picked) expect(n).toBe(0);
+          });
+        }
+        if (stake === 0) expect(swapped).toBeGreaterThan(0);
+        else expect(swapped).toBe(0);
+      }
+    }
+  });
 });
