@@ -15,7 +15,8 @@ export const STAKE_STEPS = {
   bossTimeCut: 18,
   relicChoices: 2,
   freeRerolls: 0,
-  specialHpMult: 1.4,
+  // 1.4 until the owner's 2026-12-18 choice: with the start pick the synergy bot won 33% at stake 5 (target 25%), 24.7% at 1.6 (rules §13).
+  specialHpMult: 1.6,
 } as const;
 
 /** Rounds away the float noise of a derived fraction (0.25 - 0.02 * 3 would be 0.19000000000000003). */

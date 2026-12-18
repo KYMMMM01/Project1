@@ -3,7 +3,7 @@
  * automatic cast, the delayed list, the damage hooks, the viking's shove, and the proof that `sp: false` leaves the battle as it was.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SP_SKILL_IDS, UNIT_IDS, type SpSkillDef, type SpCastEvent, type UnitId } from '@/game/api';
+import { SP_SKILL_IDS, UNIT_IDS, type BattleInit, type SpSkillDef, type SpCastEvent, type UnitId } from '@/game/api';
 import { HAZARD_RECOVER, TICK } from '@/game/data/balance';
 import { getLang, setLang, t } from '@/core/i18n';
 import { enemySpec } from '@/game/data/enemies';
@@ -1196,11 +1196,11 @@ describe('the shove', () => {
 
 /** Fingerprints of eight seeded bot runs taken on the tree BEFORE the skills existed (events in order, then end state and random streams). */
 const BEFORE: Array<{ policy: 'synergy' | 'merge' | 'random'; seed: number; chapter: number; level: number; hash: string; events: number; wave: number; time: number; end: string }> = [
-  { policy: 'synergy', seed: 10007, chapter: 1, level: 1, hash: '703f496d', events: 24531, wave: 24, time: 481.833, end: '4b242bfa' },
+  { policy: 'synergy', seed: 10007, chapter: 1, level: 1, hash: 'a4897b42', events: 25021, wave: 24, time: 487.25, end: 'c55d964d' },
   { policy: 'synergy', seed: 17926, chapter: 1, level: 1, hash: '1d667745', events: 18162, wave: 24, time: 454.767, end: '6ea2bd55' },
-  { policy: 'merge', seed: 25845, chapter: 1, level: 1, hash: '5cc4f19c', events: 22087, wave: 24, time: 555.2, end: 'e8c3b505' },
+  { policy: 'merge', seed: 25845, chapter: 1, level: 1, hash: '6c5cc83f', events: 22845, wave: 24, time: 555.05, end: 'b36567e5' },
   { policy: 'synergy', seed: 33764, chapter: 3, level: 3, hash: '8784ef8', events: 14169, wave: 24, time: 453, end: '818b091a' },
-  { policy: 'merge', seed: 41683, chapter: 2, level: 2, hash: 'd42cb686', events: 25455, wave: 24, time: 505.25, end: 'd94d7355' },
+  { policy: 'merge', seed: 41683, chapter: 2, level: 2, hash: '7fc4eee6', events: 22625, wave: 24, time: 501.033, end: '9ba56207' },
   { policy: 'synergy', seed: 49602, chapter: 5, level: 6, hash: '5c07e27a', events: 20082, wave: 24, time: 458.617, end: '7221bc80' },
   { policy: 'random', seed: 57521, chapter: 1, level: 1, hash: '30695e25', events: 20855, wave: 16, time: 362.25, end: '5111cb15' },
   { policy: 'synergy', seed: 65440, chapter: 4, level: 4, hash: 'da80bb70', events: 1413, wave: 4, time: 94.033, end: '812e2772' },
@@ -1217,31 +1217,46 @@ const BEFORE_MODES: Array<{
   hash: string; events: number; wave: number; time: number; end: string;
 }> = [
   { name: 'daily swarm+rush', over: { seed: 70001, mode: 'daily', chapter: 2, modifiers: ['swarm', 'rush'] }, level: 5, policy: 'synergy', hash: '89e7cb3f', events: 9513, wave: 16, time: 236.333, end: 'c482999d' },
-  { name: 'daily giants+glass_cannon', over: { seed: 70002, mode: 'daily', chapter: 3, modifiers: ['giants', 'glass_cannon'] }, level: 5, policy: 'merge', hash: 'd10e99dd', events: 5434, wave: 16, time: 295, end: 'da44ae5d' },
+  { name: 'daily giants+glass_cannon', over: { seed: 70002, mode: 'daily', chapter: 3, modifiers: ['giants', 'glass_cannon'] }, level: 5, policy: 'merge', hash: '8572e41c', events: 5393, wave: 16, time: 294.833, end: '9ed76c39' },
   { name: 'daily', over: { seed: 303, mode: 'daily', chapter: 2 }, level: 3, policy: 'synergy', hash: '3695d521', events: 6043, wave: 16, time: 283.883, end: '7015037' },
-  { name: 'endless ch3', over: { seed: 70003, mode: 'endless', chapter: 3 }, level: 4, policy: 'synergy', maxSeconds: 900, hash: '1de7c2c9', events: 47915, wave: 50, time: 899.3, end: '8a42ea51' },
-  { name: 'endless ch2', over: { seed: 301, mode: 'endless', chapter: 2 }, level: 4, policy: 'synergy', maxSeconds: 700, hash: 'c2d0bf66', events: 25446, wave: 40, time: 699.517, end: 'b47e37ee' },
+  { name: 'endless ch3', over: { seed: 70003, mode: 'endless', chapter: 3 }, level: 4, policy: 'synergy', maxSeconds: 900, hash: '179bdc37', events: 48592, wave: 50, time: 899.3, end: '9a2eba39' },
+  { name: 'endless ch2', over: { seed: 301, mode: 'endless', chapter: 2 }, level: 4, policy: 'synergy', maxSeconds: 700, hash: 'a6e7f166', events: 24129, wave: 40, time: 699.55, end: 'a4fbd77b' },
   { name: 'gold dungeon ch1', over: { seed: 70004, mode: 'gold', chapter: 1 }, level: 3, policy: 'synergy', hash: '8e90ae7e', events: 2311, wave: 8, time: 138.267, end: '6383ed95' },
   { name: 'gold dungeon ch5', over: { seed: 70005, mode: 'gold', chapter: 5 }, level: 6, policy: 'merge', hash: '67406c26', events: 2580, wave: 8, time: 140.017, end: '81adadd5' },
   // The tutorial row was measured again on the pre-skills tree with the one change the tutorial has had since (its elite has 20 s more, TUTORIAL_ELITE_EXTRA_TIME): 66d4bef8 / 1921 events / 120.2 s / 168101ca with none, da7dc6d4 / 1948 / 124.383 / 551d6734 with 10 s.
   // On 2026-12-07 the elite and boss limits grew by 5 s (45 / 50 / 55 and 55 / 60 / 65) and the stake 4 cut went from 13 to 18 s: every row here and in
   // BEFORE was measured again on the pre-skills tree with that change and the tutorial's 20 s. The gold dungeon (its own limit) and stake 5 (55 - 18 = 50 - 13)
   // did not move. Before it: tutorial 1fd5a090 / 2010 / 128.7 / a44f0c90.
+  // On 2026-12-15 the nap blanket became a blanket on the middle column (its cats +20% damage; the gauge part does nothing with the skills off) and the auto
+  // feeder became the piggy bank (+1 fish a wave for every 10 held, at most 8). The six runs whose bots held one of the two were measured again on the
+  // pre-skills tree with that change and the one of 2026-12-07 (synergy 10007, merge 25845, merge 41683, daily giants+glass_cannon, endless ch3 and ch2;
+  // that tree gave their old prints before the change). The other eleven held neither and did not move.
+  // On 2026-12-18 stake 5 elites and bosses went from +40% to +60% health (specialHpMult 1.4 to 1.6). The stake 5 row was measured again on the
+  // pre-skills tree (d9b388c) with that one change: d8adbe9 / 1405 / 76.033 / 2b34045d at 1.4 as before, bd17897 / 1397 / 76.033 / fac237d2 at 1.6.
   { name: 'tutorial', over: { seed: 70006, mode: 'tutorial', chapter: 1 }, level: 1, policy: 'merge', hash: 'f6537fe5', events: 2051, wave: 8, time: 132.917, end: '2228a0fb' },
-  { name: 'stake 5', over: { seed: 70007, mode: 'chapter', chapter: 3, stake: 5 }, level: 3, policy: 'synergy', hash: 'd8adbe9', events: 1405, wave: 4, time: 76.033, end: '2b34045d' },
+  { name: 'stake 5', over: { seed: 70007, mode: 'chapter', chapter: 3, stake: 5 }, level: 3, policy: 'synergy', hash: 'bd17897', events: 1397, wave: 4, time: 76.033, end: 'fac237d2' },
 ];
+
+/**
+ * The prints above were taken before the three toys of stage 3 (the roomy bed, the purebred ribbon, retirement) existed. A toy added to the pool
+ * moves every shop draw of every run, so these runs play with the pool of that time: the run without the new toys is what the prints describe.
+ */
+const POOL_BEFORE_STAGE3: readonly string[] = ['roomy_bed', 'purebred_ribbon', 'retirement'];
+function withoutStage3Toys(init: BattleInit): BattleInit {
+  return { ...init, loadout: { ...init.loadout, relicPool: init.loadout.relicPool.filter((id) => !POOL_BEFORE_STAGE3.includes(id)) } };
+}
 
 describe('skills switched off', () => {
   it('plays eight seeded bot runs exactly as the simulation did before the skills: same events in the same order, same end state, same random streams', () => {
     for (const r of BEFORE) {
-      const print = fingerprintRun({ ...initOf({ seed: r.seed, chapter: r.chapter }, r.level), sp: false }, r.policy);
+      const print = fingerprintRun(withoutStage3Toys({ ...initOf({ seed: r.seed, chapter: r.chapter }, r.level), sp: false }), r.policy);
       expect(print, `${r.policy} seed ${r.seed} chapter ${r.chapter}`).toMatchObject({ hash: r.hash, events: r.events, wave: r.wave, time: r.time, end: r.end });
     }
   });
 
   it('plays nine more runs in the daily, endless, gold dungeon, tutorial and stake 5 modes exactly as before the skills too', { timeout: 30_000 }, () => {
     for (const r of BEFORE_MODES) {
-      const print = fingerprintRun({ ...initOf(r.over, r.level), sp: false }, r.policy, r.maxSeconds ? { maxSeconds: r.maxSeconds } : {});
+      const print = fingerprintRun(withoutStage3Toys({ ...initOf(r.over, r.level), sp: false }), r.policy, r.maxSeconds ? { maxSeconds: r.maxSeconds } : {});
       expect(print, r.name).toMatchObject({ hash: r.hash, events: r.events, wave: r.wave, time: r.time, end: r.end });
     }
   });

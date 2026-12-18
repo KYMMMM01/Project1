@@ -170,7 +170,7 @@ describe('elite and boss waves', () => {
     expect(trained.waveDuration).toBe(50 + 7);
   });
 
-  it('gives the boss the chapter multiplier and +40% at stake 5, and caps its damage taken per second', () => {
+  it('gives the boss the chapter multiplier and +60% at stake 5, and caps its damage taken per second', () => {
     const health = (over: Parameters<typeof newSim>[0]): number => {
       const sim = newSim(over);
       enter(sim, 8);
@@ -583,6 +583,49 @@ describe('the toy pick before the first wave (startPick)', () => {
     expect(copy.pending).toBeNull();
     expect(copy.phase).toBe('prep');
     expect(copy.relics).toEqual([toy]);
+  });
+
+  it('gives a paid swap bought before the app died back to the start pick of the resumed run, without a payment and once', () => {
+    const spareOf = (seed: number): number => (newSim({ seed, startPick: true }).pending as Offer).spare ?? 0;
+    // A legendary start has no toy left to swap in (three of them), so it keeps the swap for the pick after stage 2.
+    const seeds = Array.from({ length: 40 }, (_, i) => i + 1);
+    const bare = seeds.find((seed) => spareOf(seed) === 0);
+    expect(bare).toBeDefined();
+    const kept = newSim({ seed: bare, startPick: true, prepaidReroll: true });
+    expect(kept.pending).toMatchObject({ source: 'start', swaps: [1, 1, 1], paidRerollUsed: false });
+    kept.pickRelic(0);
+    clearAct(kept, 8);
+    expect(kept.pending).toMatchObject({ source: 'stage', swaps: [2, 2, 2], paidRerollUsed: true });
+    const sim = newSim({ seed: seeds.find((seed) => spareOf(seed) > 0), startPick: true, prepaidReroll: true });
+    expect(sim.pending).toMatchObject({ source: 'start', swaps: [2, 2, 2], paidRerollUsed: true });
+    expect(sim.rerollRelics(true)).toBe('already_used');
+    sim.pickRelic(0);
+    clearAct(sim, 8);
+    expect(sim.pending).toMatchObject({ source: 'stage', swaps: [1, 1, 1], paidRerollUsed: true });
+  });
+
+  it('gives it to the next pick of a run resumed from a save older than it, and not to one whose save holds it', () => {
+    const sim = atStage2();
+    const older = sim.snapshot()!;
+    expect(older.wave).toBe(8);
+    const back = createBattle(initOf({ startPick: true, prepaidReroll: true }), older) as Sim;
+    clearAct(back, 8);
+    expect(back.pending).toMatchObject({ source: 'stage', swaps: [2, 2, 2], paidRerollUsed: true });
+    expect(sim.rerollRelics(true)).toBeNull();
+    sim.pickRelic(0);
+    clearAct(sim, 12);
+    const holds = createBattle(initOf({ startPick: true, prepaidReroll: true }), sim.snapshot()!) as Sim;
+    clearAct(holds, 12);
+    expect(holds.pending).toMatchObject({ source: 'stage', swaps: [1, 1, 1], paidRerollUsed: true });
+  });
+
+  it('gives it as one free reroll to a run without card swaps, and keeps none in the daily', () => {
+    const sim = newSim({ prepaidReroll: true });
+    clearAct(sim, 4);
+    expect(sim.pending).toMatchObject({ freeRerolls: 2, paidRerollUsed: true });
+    expect(sim.rerollRelics(true)).toBe('already_used');
+    const daily = newSim({ mode: 'daily', startPick: true, prepaidReroll: true });
+    expect(daily.pending).toMatchObject({ swaps: [1, 1, 1] });
   });
 });
 

@@ -19,7 +19,7 @@ import { mixColor } from '@/core/math';
 import { t } from '@/core/i18n';
 import { Ease } from '@/core/tween';
 import { flyTo, renderOnce } from '@/fx';
-import { relicDef, type PendingChoice } from '@/game';
+import { relicDef, stakeRules, type ClassId, type PendingChoice } from '@/game';
 import { topicTeach } from '@/guide';
 import { errorKey, profile } from '@/meta';
 import { ads } from '@/platform';
@@ -54,6 +54,7 @@ import type { Point } from '../layoutMath';
 import { foldPose } from '../peekMath';
 import { PeekDock } from '../PeekDock';
 import { offerRoute } from '../policy';
+import { RibbonClassPopup } from '../popups/RibbonClassPopup';
 
 import { TOY_BURST, TOY_FLY, TOY_HANG } from '@/view/timing';
 
@@ -108,6 +109,8 @@ export class RelicScreen {
   /** "Act n cleared" and the line under it, built once and re-worded when the act or the line changes. */
   private head: { root: Container; act: PaperLabel; line: PaperLabel; texts: [string, string] } | null = null;
   private busy = false;
+  /** The ribbon's class choice is up: a second tap on a card must not open another. */
+  private choosing = false;
   private shown = false;
   private dead = false;
   private optionKey = '';
@@ -186,7 +189,9 @@ export class RelicScreen {
    * a hidden target, and with card swaps the two kinds of swap tab, drawn once and let go.
    */
   prewarm(): Array<() => void> {
-    const first = this.env.battle.init.startPick ? FIRST_SWAP_OFFER : FIRST_OFFER;
+    const { init } = this.env.battle;
+    // At the stakes with no free reroll the cards come with no swap either (the simulation's free swaps), and the header does not offer one.
+    const first = !init.startPick ? FIRST_OFFER : stakeRules(init.stake).freeRerolls > 0 ? FIRST_SWAP_OFFER : { ...FIRST_SWAP_OFFER, swaps: [0, 0, 0] };
     const steps: Array<() => void> = [
       () => {
         if (this.dead || this.shown) return;
@@ -200,7 +205,7 @@ export class RelicScreen {
         renderOnce(this.scaffold.actionBar);
       },
     ];
-    if (this.env.battle.init.startPick) {
+    if (init.startPick) {
       // A label's text is cached per button (its style is its own), so the tabs are let go: their icon and font are ready, and their textures
       // go back to the pool for the offer's own tabs.
       steps.push(() => {
@@ -237,7 +242,7 @@ export class RelicScreen {
       ? topicTeach('toys')
       : p && p.picksLeft > 1
         ? t('hud.relic.many', { n: p.picksLeft })
-        : t(p?.swaps && p.spare ? 'hud.relic.oneSwap' : 'hud.relic.one');
+        : t(p?.spare && p.swaps?.some((n) => n > 0) ? 'hud.relic.oneSwap' : 'hud.relic.one');
     // A lucky cat's toy capsule opens this screen in the middle of a wave: its heading is the capsule's cry, not "stage cleared", and the line under it names the skill.
     // The pick before the first wave follows no stage.
     const texts: [string, string] =
@@ -380,7 +385,8 @@ export class RelicScreen {
     }
     if (left !== null) this.swapControl(card, i, left);
     content.addChild(card);
-    this.cards.push(card);
+    // By slot, not in build order: after a swap the moved card is built last, and a pick reads its card by slot.
+    this.cards[i] = card;
     if (fresh && !motion.reduced) this.deal(card, i, wait);
   }
 
@@ -516,13 +522,27 @@ export class RelicScreen {
   // ───────────────────────── picking ─────────────────────────
 
   private pick(index: number): void {
-    if (this.busy || !this.shown || !this.dock.state.answerable) return;
+    if (this.busy || this.choosing || !this.shown || !this.dock.state.answerable) return;
+    // The purebred ribbon is tied to a class chosen with the pick: Back from that sheet returns to the offer with nothing taken.
+    if (this.pending()?.options[index] === 'purebred_ribbon') {
+      this.choosing = true;
+      void this.env.modal(new RibbonClassPopup(this.env)).then((cls) => {
+        this.choosing = false;
+        if (cls && this.shown) this.take(index, cls);
+      });
+      return;
+    }
+    this.take(index);
+  }
+
+  /** Takes the card `index` (the ribbon with its class) and flies the toy to the shelf. */
+  private take(index: number, cls?: ClassId): void {
     const { ctx, battle } = this.env;
     const p = this.pending();
     const id = p?.options[index];
     const card = this.cards[index];
     const def = id ? relicDef(id) : null;
-    const fail = ctx.command('pickRelic', () => battle.pickRelic(index));
+    const fail = ctx.command('pickRelic', () => battle.pickRelic(index, cls ? { cls } : undefined));
     if (fail !== null || !id || !def || !card) return;
     flyTo({
       from: card,
@@ -625,6 +645,8 @@ export class RelicScreen {
       toast(t(errorKey(r.error)), 'warning');
       return;
     }
+    // Paid for: a resume from a save older than this reroll gives it back.
+    void profile.notePaidReroll();
     this.reroll(true);
   }
 
@@ -642,7 +664,8 @@ export class RelicScreen {
     this.dock.reset();
     void this.scaffold.hide(!folded).then(() => {
       if (this.shown || this.dead) return;
-      for (const c of this.cards) this.dropCard(c);
+      // forEach: a card still waiting for its build leaves a hole.
+      this.cards.forEach((c) => this.dropCard(c));
       this.cards = [];
     });
   }

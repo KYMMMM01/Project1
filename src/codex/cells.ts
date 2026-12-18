@@ -27,7 +27,7 @@ export const CELL_GROUPS: ReadonlyArray<{ id: 'basic' | 'special' | 'danger' | '
   { id: 'basic', kinds: ['plain'] },
   { id: 'special', kinds: SPECIAL_CELL_IDS },
   { id: 'danger', kinds: ['wet', 'zap'] },
-  { id: 'toy', kinds: ['tower', 'perch', 'cushion'] },
+  { id: 'toy', kinds: ['tower', 'perch', 'blanket', 'cushion'] },
   { id: 'aura', kinds: ['bard', 'bell'] },
   { id: 'lane', kinds: ['lane'] },
 ];
@@ -90,6 +90,10 @@ export function cellFacts(kind: CellKind): Facts {
       };
     case 'perch':
       return { toy: t(relicDef('window_perch').nameKey), speed: pct(relicSpec('window_perch').fx.edgeSpeed ?? 0), cells: ringCells() };
+    case 'blanket':
+      return {
+        toy: t(relicDef('nap_blanket').nameKey), damage: pct(relicSpec('nap_blanket').fx.midColDamage ?? 0), sp: pct(relicSpec('nap_blanket').fx.midColSp ?? 0), cells: ROWS,
+      };
     case 'cushion':
       return {
         toy: t(relicDef('kneading_cushion').nameKey), damage: pct(relicSpec('kneading_cushion').fx.sameClassNeighbourDamage ?? 0), sides: neighbors4(MIDDLE_CELL).length,

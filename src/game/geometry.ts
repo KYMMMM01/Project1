@@ -168,6 +168,11 @@ export function isEdgeCell(cell: number): boolean {
   return c === 0 || r === 0 || c === COLS - 1 || r === ROWS - 1;
 }
 
+/** True for the cells of the board's middle column, where the nap blanket lies: its two ends touch the walkway, the three between do not. */
+export function isMidColumn(cell: number): boolean {
+  return cellCol(cell) === (COLS - 1) / 2;
+}
+
 /**
  * The cells a team effect (a bell kitten's attack speed and ward, a bard's damage) reaches from `cell`: every other cell within `reach`
  * cells in both directions, so reach 1 (the default, and what the cats' data asks for) is the 8 cells around it, diagonals included.

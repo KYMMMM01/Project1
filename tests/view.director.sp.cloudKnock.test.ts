@@ -12,16 +12,29 @@ vi.mock('@/core/assets', async (original) => {
   const { stubTex } = await import('./textureStub');
   return { ...(await original<typeof import('@/core/assets')>()), hasTex: () => true, tex: stubTex };
 });
+// The blue the frost turns a body is a GL filter (it needs a context to be built): a stand-in that only holds its matrix.
+vi.mock('pixi.js', async (original) => {
+  const pixi = await original<typeof import('pixi.js')>();
+  class ColorMatrixFilter {
+    matrix: number[] = [];
+    destroy(): void {}
+  }
+  return { ...pixi, ColorMatrixFilter };
+});
 vi.mock('@/fx', async (original) => ({
   ...(await original<typeof import('@/fx')>()),
   fxTex: () => ({ id: 'disc', texture: Texture.WHITE, w: 64, h: 64, ax: 0.5, ay: 0.5 }),
+  screenFx: { flash: vi.fn() },
 }));
 // The sticker of a status is the field's own picture: a stand-in (the real one is baked on a renderer).
 vi.mock('@/view/field/art', () => ({ fieldArt: () => ({ status: { freeze: Texture.WHITE, slow: Texture.EMPTY } }) }));
 
-import type { NumStyle } from '@/fx';
+import { screenFx, type NumStyle } from '@/fx';
+import { Color } from '@/ui/theme';
+import { FIELD_H, FIELD_W } from '@/game/geometry';
 import { Emitter } from '@/core/events';
 import { setFxSettings } from '@/fx/settings';
+import { paint } from '@/fx/paint';
 import { enemyDef } from '@/game';
 import type { BattleApi, BattleEvents, EnemyId, EnemyState, SpKnockShard, UnitState } from '@/game/api';
 import { CLOUD_FACE_KEY, CLOUD_H, CLOUD_K, cloudArt } from '@/view/cloudArt';
@@ -33,6 +46,7 @@ import { NUMBER_HOLD_MAX, NumberHolds, numberHoldsOf } from '@/view/director/sp/
 import type { SpEnv, SpScene } from '@/view/director/sp/types';
 import { enemyInfo, type Stage } from '@/view/director/stage';
 import { bodyX } from '@/view/field/policy';
+import { enemyTextureKey } from '@/view/field/enemyView';
 import { knockArt } from '@/view/knockArt';
 import { Container } from 'pixi.js';
 
@@ -52,6 +66,7 @@ interface Rig {
     panOf: () => number;
     stagger: () => number;
     shake: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
     rules: Record<string, object>;
     fx: { ps: { burst: ReturnType<typeof vi.fn> }; shockwave: ReturnType<typeof vi.fn>; fleck: ReturnType<typeof vi.fn>; iceShatter: ReturnType<typeof vi.fn> };
   };
@@ -83,6 +98,7 @@ function rig(detail: 0 | 1 | 2 = 1, reduced = false): Rig {
     reduced,
     play: vi.fn(),
     shake: vi.fn(),
+    stop: vi.fn(),
     panOf: () => 0, stagger: () => 0, rules: { skill: {}, skillTick: {}, zone: {}, big: {}, status: {}, strike: {}, heavyHit: {} },
     fx: { ps: { burst: vi.fn() }, shockwave: vi.fn(), fleck: vi.fn(), iceShatter: vi.fn() },
   };
@@ -105,6 +121,7 @@ function rig(detail: 0 | 1 | 2 = 1, reduced = false): Rig {
 }
 
 beforeEach(() => {
+  vi.mocked(screenFx.flash).mockClear();
   const ctx = new Proxy({}, { get: () => () => undefined, set: () => true });
   vi.stubGlobal('document', { createElement: () => ({ width: 0, height: 0, style: {}, getContext: () => ctx }) });
   setFxSettings({ tier: 'mid', reducedMotion: false });
@@ -652,9 +669,636 @@ describe('Knock It Off! (the frost queen)', () => {
     expect(numberHoldsOf(r.battle).size).toBe(0);
   });
 
+  it('a cup of the form drops on its one enemy: no ice, its number held until it lands, no impact ring and no crack', () => {
+    const r = rig();
+    const s = makeKnock(r.env);
+    const out = said(r);
+    const one = crowd(r, 1).slice(0, 1);
+    s.cast({ unit: unit(), first: false, x: 144, y: 234, skill: 'knock', data: { impactX: one[0]!.x, impactY: one[0]!.y, radius: 0, shards: one, fall: 1, part: 'cup' } } as never);
+    expect(live(s)).toMatchObject({ throws: 1, ices: 0, held: 1 });
+    numberHoldsOf(r.battle).defer(r.battle.enemies[0] as EnemyState, 30, 'damage', undefined, 0);
+    expect(out).toEqual([]);
+    r.run(s as never, 0.6);
+    expect(out).toEqual([[1, 30]]);
+    expect(live(s)).toMatchObject({ throws: 0, shards: 0, held: 0, cracks: 0 });
+    expect(r.stage.fx.iceShatter).not.toHaveBeenCalled();
+    expect(r.stage.fx.ps.burst.mock.calls.some((c) => (c[0] as { tex: string }).tex === 'auraReach')).toBe(false);
+  });
+
+  type Fridge = {
+    part: string; size: number; from: number; fx: number; fy: number; radius: number; flight: number;
+    glass: { x: number; y: number; alpha: number; rotation: number; visible: boolean; texture: Texture; scale: { x: number; y: number } };
+    shadow: { width: number; alpha: number; visible: boolean };
+    ix: number; iy: number; plan: unknown[];
+  };
+  type Piece = { on: boolean; sprite: { x: number; y: number; width: number; height: number; alpha: number; visible: boolean; texture: Texture; rotation: number; tint: number } };
+  type Chunk = Piece & { vx: number; vy: number; vr: number; gy: number; y0: number };
+  type Spike = Piece & { delay: number; h: number; w: number };
+  type Rime = {
+    on: boolean; en: EnemyState | null; delay: number; hold: number; size: number; scale: number; flip: number; shown: number; glintCount: number;
+    body: Piece['sprite'] & { filters: unknown[] | null; scale: { x: number; y: number } };
+    crop: Texture & { frame: { x: number; y: number; width: number; height: number } };
+    sheet: Piece['sprite'] & { parent: unknown };
+    crack: Piece['sprite'] & { parent: unknown };
+    glints: Array<Piece['sprite']>;
+  };
+  type Pools = { chunkPool: { list: Chunk[] }; spikes: { list: Spike[] }; patches: { list: Piece[] }; rimes: { list: Rime[] }; ices: { list: Array<{ on: boolean; enemy: EnemyState | null; crust: { texture: Texture } }> }; bits: Texture[] };
+  const fridgeOf = (s: SpScene<'knock'>): Fridge => (s as unknown as { throws: { list: Fridge[] } }).throws.list.find((t) => t.plan.length > 0) as Fridge;
+  const poolsOf = (s: SpScene<'knock'>): Pools => s as unknown as Pools;
+  const fridgeCast = (s: SpScene<'knock'>, list: SpKnockShard[], radius = 150, at = { x: list[0]!.x, y: list[0]!.y }): void =>
+    s.cast({ unit: unit(), first: false, x: 144, y: 234, skill: 'knock', data: { impactX: at.x, impactY: at.y, radius, shards: list, fall: 3, part: 'cupboard' } } as never);
+  const frames = (r: Rig, s: SpScene<'knock'>, n: number, each?: () => void): void => {
+    for (let i = 0; i < n; i++) {
+      r.run(s as never, 1 / 60);
+      each?.();
+    }
+  };
+  /** Run to the frame the fridge lands (its throw ends), and return the frames it took. */
+  const toImpact = (r: Rig, s: SpScene<'knock'>): number => {
+    let n = 0;
+    while ((s as unknown as { throws: { live: number } }).throws.live > 0 && n < 200) {
+      frames(r, s, 1);
+      n++;
+    }
+    return n;
+  };
+
+  it('the fridge of the form falls with weight: it appears high, winds up and wobbles, then plunges faster and faster, stretched long, its ground shadow growing and darkening, frost torn off behind it', () => {
+    const r = rig();
+    const s = makeKnock(r.env);
+    const list = crowd(r, 7, 3);
+    fridgeCast(s, list);
+    // One throw only (not many small pieces), every enemy of the path wearing its ice and holding its number.
+    expect(live(s)).toMatchObject({ throws: 1, ices: 7, held: 7 });
+    const f = fridgeOf(s);
+    expect(f.part).toBe('cupboard');
+    expect(f.plan).toHaveLength(7);
+    expect(f.from).toBe(1);
+    const ys: number[] = [];
+    const xs: number[] = [];
+    const shadow: number[] = [];
+    const dark: number[] = [];
+    while ((s as unknown as { throws: { live: number } }).throws.live > 0 && ys.length < 120) {
+      if (f.glass.visible) {
+        ys.push(f.glass.y);
+        xs.push(f.glass.x);
+        shadow.push(f.shadow.width);
+        dark.push(f.shadow.alpha);
+      }
+      frames(r, s, 1);
+    }
+    // Up high, off to the queen's side, and at least a quarter second on screen (well over three frames of the plunge).
+    expect(ys[0]).toBeLessThan(f.iy - 500);
+    expect(xs[0]).toBeLessThan(f.ix - 40);
+    expect(ys.length).toBeGreaterThanOrEqual(20);
+    // The wind-up first rises a little (wait), then every plunge frame goes down and each step is longer than the one before.
+    const steps = ys.slice(1).map((y, i) => y - (ys[i] as number));
+    const plunge = steps.slice(9);
+    expect(plunge.every((d, i) => i === 0 || d >= (plunge[i - 1] as number) - 1e-6)).toBe(true);
+    expect(Math.max(...plunge)).toBeGreaterThan(3 * (plunge[0] as number));
+    // The last 3 frames still show it (they cover well under half of the whole drop each).
+    const drop = (ys[ys.length - 1] as number) - (ys[0] as number);
+    expect(plunge.slice(-3).every((d) => d < drop * 0.2)).toBe(true);
+    // Its shadow on the ground is there from the start, grows and darkens up to the landing.
+    expect(shadow[0]).toBeGreaterThan(0);
+    expect(shadow[shadow.length - 1]).toBeGreaterThan(shadow[0]! * 3);
+    expect(dark[dark.length - 1]).toBeGreaterThan(dark[0]! * 3);
+    expect(shadow.every((w, i) => i === 0 || w >= (shadow[i - 1] as number) - 1e-6)).toBe(true);
+    // A few uneven puffs of frost and torn lumps on the way (smoke and ice), not one per frame; nothing has burst yet before the last frame.
+    const burst = r.stage.fx.ps.burst.mock.calls;
+    const smoke = burst.filter((c) => (c[0] as { tex: string }).tex === 'smoke').length;
+    expect(smoke).toBeGreaterThanOrEqual(2);
+    expect(smoke).toBeLessThanOrEqual(6);
+    expect(burst.filter((c) => (c[0] as { tex: string }).tex === 'shard').length).toBeGreaterThanOrEqual(1);
+    // The painted fridge the owner chose (`fx_fridge`): this file's asset stand-in has every image.
+    expect((f.glass.texture as Texture).label).toBe('fx_fridge');
+  });
+
+  it('on the landing the fridge bursts: hit-stop, white flash, a strong shake, the fridge is gone and its pieces (cut from its own picture, each its size, speed and spin) fly out, then fall', () => {
+    const r = rig();
+    const s = makeKnock(r.env);
+    fridgeCast(s, crowd(r, 7, 3), 150, { x: 420, y: 200 });
+    const f = fridgeOf(s);
+    expect(r.stage.stop).not.toHaveBeenCalled();
+    expect(r.stage.shake).not.toHaveBeenCalled();
+    expect(screenFx.flash).not.toHaveBeenCalled();
+    toImpact(r, s);
+    expect(r.stage.stop).toHaveBeenCalledTimes(1);
+    const ms = (r.stage.stop.mock.calls[0] as number[])[0] as number;
+    expect(ms).toBeGreaterThanOrEqual(33);
+    expect(ms).toBeLessThanOrEqual(70);
+    expect(screenFx.flash).toHaveBeenCalledTimes(1);
+    expect(r.stage.shake).toHaveBeenCalledTimes(1);
+    expect((r.stage.shake.mock.calls[0] as number[])[0]).toBeGreaterThanOrEqual(0.82);
+    expect(r.stage.fx.iceShatter).toHaveBeenCalledTimes(1);
+    // The fridge does not stay, tip or hop.
+    expect(f.glass.visible).toBe(false);
+    expect(f.shadow.visible).toBe(false);
+    // Five pieces at the middle tier, all different in size, speed and spin, none thrown downward.
+    const chunks = poolsOf(s).chunkPool.list.filter((c) => c.on);
+    expect(chunks).toHaveLength(5);
+    expect(new Set(chunks.map((c) => Math.round(c.vx))).size).toBe(5);
+    expect(new Set(chunks.map((c) => Math.round(c.vy))).size).toBe(5);
+    expect(new Set(chunks.map((c) => Math.round(c.vr * 10))).size).toBe(5);
+    expect(chunks.every((c) => c.vy <= 0)).toBe(true);
+    expect(chunks.some((c) => c.vx < 0) && chunks.some((c) => c.vx > 0)).toBe(true);
+    // Where the picture cannot be drawn from (this file's stand-in has no image behind it) a piece is a crop of the fridge's own picture: the same image, a different frame each.
+    const base = f.glass.texture;
+    expect(chunks.every((c) => c.sprite.texture.source === base.source)).toBe(true);
+    const frameOf = (t: Texture): string => `${t.frame.x},${t.frame.y},${t.frame.width},${t.frame.height}`;
+    expect(new Set(chunks.map((c) => frameOf(c.sprite.texture))).size).toBe(5);
+    expect(new Set(chunks.map((c) => Math.round(c.sprite.texture.frame.width * 100))).size).toBeGreaterThanOrEqual(3);
+    // They rise, then come down to the floor, and fade; nothing is left of them.
+    const y0 = chunks.map((c) => c.sprite.y);
+    frames(r, s, 8);
+    expect(chunks.some((c, i) => c.sprite.y < (y0[i] as number) - 20)).toBe(true);
+    let floor = false;
+    for (let i = 0; i < 90 && !floor; i++) {
+      frames(r, s, 1);
+      floor = chunks.some((c) => c.on && c.sprite.y >= c.gy - 1e-6);
+    }
+    expect(floor).toBe(true);
+    r.run(s as never, 1.5);
+    expect(live(s)).toMatchObject({ chunks: 0 });
+    // The cuts are made once: a second cast uses the very same sub-pictures.
+    const cut = poolsOf(s).bits.slice();
+    expect(cut).toHaveLength(6);
+    fridgeCast(s, crowd(r, 3, 1));
+    toImpact(r, s);
+    expect(poolsOf(s).bits).toEqual(cut);
+    expect(poolsOf(s).bits.every((b, i) => b === cut[i])).toBe(true);
+  });
+
+  it('the ice explosion shows its reach, the data\'s radius: a shockwave and a ring to it, ice spikes in uneven clumps inside it, a frost patch of its size for about the freeze time', () => {
+    for (const radius of [150, 90]) {
+      const r = rig();
+      const s = makeKnock(r.env);
+      const list = crowd(r, 7, 3);
+      fridgeCast(s, list, radius);
+      const f = fridgeOf(s);
+      expect(f.radius).toBe(radius);
+      toImpact(r, s);
+      const wave = r.stage.fx.shockwave.mock.calls;
+      expect(wave).toHaveLength(1);
+      expect((wave[0] as [number, number, { radius: number }])[2].radius).toBe(radius);
+      // The dotted ring's circle is 240 of its 256 px and its picture 200 wide at scale 1: it ends at `radius`.
+      const ring = r.stage.fx.ps.burst.mock.calls.find((c) => (c[0] as { tex: string }).tex === 'auraReach') as [{ sizeEnd: number }, number, number, { scale: number }];
+      expect((ring[0].sizeEnd * ring[3].scale * 240) / 256 / 2).toBeCloseTo(radius, 4);
+      // Spikes: three clumps of three at the middle tier, all inside the reach, in different places, sizes and delays.
+      const spikes = poolsOf(s).spikes.list.filter((p) => p.on);
+      expect(spikes).toHaveLength(9);
+      for (const sp of spikes) expect(Math.hypot(sp.sprite.x - f.ix, sp.sprite.y - f.iy)).toBeLessThanOrEqual(radius);
+      expect(new Set(spikes.map((sp) => Math.round(Math.hypot(sp.sprite.x - f.ix, sp.sprite.y - f.iy) / 5))).size).toBeGreaterThanOrEqual(5);
+      expect(new Set(spikes.map((sp) => Math.round(sp.h))).size).toBeGreaterThanOrEqual(4);
+      expect(new Set(spikes.map((sp) => Math.round(sp.delay * 1000))).size).toBeGreaterThanOrEqual(4);
+      // They burst up (grow), stand, and are gone.
+      frames(r, s, 2);
+      const early = spikes.filter((sp) => sp.sprite.visible).length;
+      frames(r, s, 12);
+      expect(spikes.filter((sp) => sp.sprite.visible).length).toBeGreaterThan(early);
+      // They are the painted ice crystal turned to point up (its long side is its height), tall, white (never tinted grey), at least 40 px each.
+      for (const sp of spikes) {
+        expect(sp.sprite.texture).toBe(tex('fx_shot_ice'));
+        expect(sp.sprite.tint).toBe(0xffffff);
+        expect(sp.h).toBeGreaterThanOrEqual(40);
+        expect(sp.h).toBeLessThanOrEqual(70);
+        expect(Math.cos(sp.sprite.rotation + Math.PI / 2)).toBeGreaterThan(0.9);
+      }
+      expect(Math.max(...spikes.map((sp) => sp.sprite.width))).toBeGreaterThanOrEqual(40);
+      // The frost patch is as wide as the reach and lies there about 1.5 s.
+      frames(r, s, 12);
+      const patch = poolsOf(s).patches.list.find((p) => p.on) as Piece;
+      expect(patch.sprite.width).toBeCloseTo(radius * 2, 4);
+      expect(patch.sprite.visible).toBe(true);
+      // It is the painted frost zone (the picture other frost zones use), untinted: no grey disc.
+      expect(patch.sprite.texture).toBe(tex('fx_zone_frost'));
+      expect(patch.sprite.tint).toBe(0xffffff);
+      expect(patch.sprite.alpha).toBeGreaterThan(0.5);
+      r.run(s as never, 0.9);
+      expect(live(s)).toMatchObject({ patches: 1 });
+      r.run(s as never, 1);
+      expect(live(s)).toMatchObject({ patches: 0, spikes: 0 });
+      s.destroy();
+    }
+  });
+
+  it('the ground shadow is gone at the impact, and the fridge leaves nothing grey behind', () => {
+    const r = rig();
+    const s = makeKnock(r.env);
+    fridgeCast(s, crowd(r, 7, 3));
+    const f = fridgeOf(s);
+    // Still there on the last frame of the fall, gone with the burst.
+    let n = 0;
+    while ((s as unknown as { throws: { live: number } }).throws.live > 0 && n++ < 200) {
+      frames(r, s, 1);
+      if (f.shadow.visible) expect(f.shadow.alpha).toBeGreaterThan(0);
+    }
+    expect(f.shadow.visible).toBe(false);
+    // Whatever stays on the floor is the painted frost and crystals, untinted; the shadow's own grey is nowhere visible.
+    frames(r, s, 20);
+    const shown = [...r.front.children, ...r.back.children].filter((c) => c.visible) as unknown as Array<{ tint?: number; texture?: Texture }>;
+    expect(shown.length).toBeGreaterThan(0);
+    for (const c of shown) if (c.texture === tex('fx_zone_frost') || c.texture === tex('fx_shot_ice')) expect(c.tint).toBe(0xffffff);
+    expect(shown.some((c) => c.texture === Texture.WHITE && c.tint === Color.shadow)).toBe(false);
+  });
+
+  it('the fridge\'s pieces are torn, ink-edged cuts of its picture when a canvas exists: drawn once through an irregular clip, outlined in the dark ink, in different sizes', () => {
+    const base = tex('fx_fridge');
+    const had = base.source.resource;
+    base.source.resource = {};
+    const made: Array<{ calls: string[]; strokes: string[]; widths: number[]; width: number; height: number }> = [];
+    vi.stubGlobal('document', {
+      createElement: () => {
+        const c = { calls: [] as string[], strokes: [] as string[], widths: [] as number[], width: 0, height: 0, style: {}, getContext: (): unknown => ctx };
+        const ctx: unknown = new Proxy({}, {
+          get: (_t, name: string) => (): void => void c.calls.push(name),
+          set: (_t, name: string, v: unknown) => {
+            if (name === 'strokeStyle') c.strokes.push(String(v));
+            if (name === 'lineWidth') c.widths.push(Number(v));
+            return true;
+          },
+        });
+        made.push(c);
+        return c;
+      },
+    });
+    try {
+      const r = rig(2);
+      const s = makeKnock(r.env);
+      fridgeCast(s, crowd(r, 3, 1), 150, { x: 420, y: 200 });
+      const before = made.length;
+      toImpact(r, s);
+      // Six pieces, each its own canvas, painted once: clip, then the picture, then the ink outline.
+      const mine = made.slice(before);
+      expect(mine).toHaveLength(6);
+      for (const c of mine) {
+        const clip = c.calls.indexOf('clip');
+        const draw = c.calls.indexOf('drawImage');
+        const stroke = c.calls.lastIndexOf('stroke');
+        expect(clip).toBeGreaterThan(-1);
+        expect(draw).toBeGreaterThan(clip);
+        expect(stroke).toBeGreaterThan(draw);
+        expect(c.strokes[c.strokes.length - 1]).toBe(`#${Color.inkDeep.toString(16).padStart(6, '0')}`);
+        expect(c.widths[c.widths.length - 1]).toBeGreaterThanOrEqual(3);
+        expect(c.widths[c.widths.length - 1]).toBeLessThanOrEqual(4);
+        // A torn polygon: 8 to 12 points.
+        const pts = c.calls.filter((n) => n === 'moveTo' || n === 'lineTo').length / 2;
+        expect(pts).toBeGreaterThanOrEqual(8);
+        expect(pts).toBeLessThanOrEqual(12);
+      }
+      expect(new Set(mine.map((c) => `${c.width}x${c.height}`)).size).toBeGreaterThanOrEqual(5);
+      const chunks = poolsOf(s).chunkPool.list.filter((c) => c.on);
+      expect(chunks).toHaveLength(6);
+      // Their pictures are those canvases (not crops of the fridge's own image), and a second burst paints nothing new.
+      expect(chunks.every((c) => c.sprite.texture.source !== base.source)).toBe(true);
+      r.run(s as never, 2);
+      fridgeCast(s, crowd(r, 3, 1), 150, { x: 420, y: 200 });
+      toImpact(r, s);
+      expect(made.length - before).toBe(6);
+      s.destroy();
+    } finally {
+      base.source.resource = had;
+    }
+  });
+
+  it('the pieces stay inside the field, fly mostly out to the sides, never rise more than about 160 px above where they land, and bounce once before they fade', () => {
+    for (const iy of [45, 200, 330]) {
+      const r = rig(2);
+      const s = makeKnock(r.env);
+      const at = { x: iy === 45 ? 40 : 360, y: iy };
+      fridgeCast(s, crowd(r, 3, 1), 150, at);
+      toImpact(r, s);
+      const chunks = poolsOf(s).chunkPool.list.filter((c) => c.on);
+      expect(chunks).toHaveLength(6);
+      for (const c of chunks) expect(Math.abs(c.vx)).toBeGreaterThan(Math.abs(c.vy) * 0.4);
+      expect(chunks.filter((c) => Math.abs(c.vx) > Math.abs(c.vy)).length).toBeGreaterThanOrEqual(3);
+      const lowest = new Map<Chunk, number>();
+      const ys = new Map<Chunk, number[]>();
+      for (let f = 0; f < 120; f++) {
+        frames(r, s, 1);
+        for (const c of chunks) {
+          if (!c.on) continue;
+          expect(c.sprite.x, `iy ${iy}`).toBeGreaterThanOrEqual(0);
+          expect(c.sprite.x, `iy ${iy}`).toBeLessThanOrEqual(FIELD_W);
+          expect(c.sprite.y, `iy ${iy}`).toBeGreaterThanOrEqual(0);
+          expect(c.sprite.y, `iy ${iy}`).toBeLessThanOrEqual(FIELD_H);
+          lowest.set(c, Math.max(lowest.get(c) ?? -Infinity, c.sprite.y));
+          ys.set(c, [...(ys.get(c) ?? []), c.sprite.y]);
+        }
+      }
+      for (const c of chunks) {
+        const path = ys.get(c) as number[];
+        // Its peak above its landing is within the cap.
+        expect(c.gy - Math.min(...path), `iy ${iy}`).toBeLessThanOrEqual(160 + 1e-6);
+        // It reaches the floor, hops (goes back up a little) and lies there: a rise after the first touch of the floor.
+        const touch = path.findIndex((y) => y >= c.gy - 2);
+        expect(touch, `iy ${iy}`).toBeGreaterThan(-1);
+        expect(path.slice(touch).some((y) => y < c.gy - 2) || iy === 45).toBe(true);
+        expect(Math.max(...path.slice(touch))).toBeLessThanOrEqual(c.gy + 1e-6);
+      }
+      expect(live(s)).toMatchObject({ chunks: 0 });
+      s.destroy();
+    }
+  });
+
+  /** The enemies' frozen state of a cast: the live frost pieces. */
+  const rimesOf = (s: SpScene<'knock'>): Rime[] => poolsOf(s).rimes.list.filter((e) => e.on);
+  const glintsOf = (e: Rime): Rime['glints'] => e.glints.filter((g) => g.visible);
+  /** The painted ice the scene's spikes and shards wear. */
+  const shot = (): Texture => paint('shot_ice');
+  /** Share of the picture's own height that is blue: the crop's frame against the enemy's frame. */
+  const share = (e: Rime): number => e.crop.frame.height / tex(enemyTextureKey((e.en as EnemyState).id)).frame.height;
+
+  it('every enemy inside the radius gets frost over its own body, blue, revealed from the feet up, then an ice sheet under its feet; one outside gets none, and nothing is left at the end', () => {
+    const r = rig();
+    const s = makeKnock(r.env);
+    const out = said(r);
+    const list = crowd(r, 7, 3);
+    // Two more enemies the cast's shards do not list: one inside the reach (below the crowd), one far outside it.
+    const near = foe(20, 470, 80);
+    const near2 = foe(22, 500, 20);
+    const far = foe(21, 900, 45);
+    r.battle.enemies.push(near, near2, far);
+    const at = { x: list[0]!.x + 36, y: list[0]!.y };
+    fridgeCast(s, list, 150, at);
+    const inside = r.battle.enemies.filter((e) => Math.hypot(e.x - at.x, e.y - at.y) <= 150);
+    expect(inside.length).toBeGreaterThanOrEqual(5);
+    expect(inside).toContain(near);
+    expect(inside).not.toContain(far);
+    for (const e of r.battle.enemies) numberHoldsOf(r.battle).defer(e, 10 + e.uid, 'damage', undefined, 0);
+    toImpact(r, s);
+    const rimes = rimesOf(s);
+    const own = rimes.map((e) => e.en as EnemyState);
+    expect(own).not.toContain(far);
+    expect([...own].sort((a, b) => a.uid - b.uid)).toEqual([...inside].sort((a, b) => a.uid - b.uid));
+    // Each starts at its own tiny delay (never all at the same moment), in under a fifth of a second.
+    const delays = rimes.map((e) => Math.round(e.delay * 1000));
+    expect(new Set(delays).size).toBeGreaterThan(2);
+    expect(Math.max(...delays)).toBeLessThan(200);
+    // No crystal cage any more: the pieces have no crystals, and none of the old block's pictures are used.
+    for (const e of rimes) expect('crystals' in e).toBe(false);
+    // The frost creeps up from the feet: part revealed at some moment, the bottom edge of the crop never leaving the picture's own bottom edge.
+    const seen = new Map<Rime, number[]>();
+    for (let f = 0; f < 24; f++) {
+      frames(r, s, 1);
+      for (const e of rimes) {
+        if (!e.body.visible) continue;
+        const base = tex(enemyTextureKey((e.en as EnemyState).id));
+        expect(e.crop.frame.y + e.crop.frame.height).toBeCloseTo(base.frame.y + base.frame.height, 6);
+        seen.set(e, [...(seen.get(e) ?? []), share(e)]);
+      }
+    }
+    const climbing = [...seen.values()].find((v) => v.some((n) => n > 0.05 && n < 0.95));
+    expect(climbing, 'some body is seen part revealed').toBeDefined();
+    for (const v of seen.values()) for (let i = 1; i < v.length; i++) expect(v[i]!).toBeGreaterThanOrEqual(v[i - 1]! - 1e-9);
+    // Up in about a quarter of a second after its own delay; a bit of settling and all are whole.
+    frames(r, s, 10);
+    const counts = new Set<number>();
+    for (const e of rimes) {
+      const en = e.en as EnemyState;
+      const info = enemyInfo(en.id);
+      const base = tex(enemyTextureKey(en.id));
+      // Its own picture, laid exactly where and as large as the field draws the body (centred on bodyX, y; size by the longest side).
+      expect(e.body.visible).toBe(true);
+      expect(e.body.texture).toBe(e.crop);
+      expect(e.crop.source).toBe(base.source);
+      expect(share(e)).toBeCloseTo(1, 6);
+      expect(e.body.x).toBeCloseTo(bodyX(en.x, info.size), 6);
+      expect(e.body.y).toBeCloseTo(en.y + (base.frame.height * info.size) / Math.max(base.width, base.height, 1) / 2, 6);
+      expect(Math.abs(e.body.scale.y)).toBeCloseTo(info.size / Math.max(base.width, base.height, 1), 6);
+      expect(Math.sign(e.body.scale.x)).toBe(en.angle > 0 && Math.cos(en.angle) < 0 ? -1 : 1);
+      // Blue (the shared filter), readable but clearly covering.
+      expect(e.body.filters).toHaveLength(1);
+      expect(e.body.alpha).toBeGreaterThan(0.6);
+      expect(e.body.alpha).toBeLessThan(0.9);
+      // The ice sheet on the floor layer under the feet, wider than the body, flat, a bit uneven from one enemy to the next.
+      expect(e.sheet.visible).toBe(true);
+      expect(e.sheet.parent).toBe(r.back);
+      expect(e.sheet.texture).toBe(knockArt().sheet);
+      expect(e.sheet.width).toBeGreaterThan(info.size * 1.1);
+      expect(e.sheet.width).toBeLessThan(info.size * 1.6);
+      expect(e.sheet.height).toBeLessThan(e.sheet.width);
+      expect(e.sheet.y).toBeGreaterThan(en.y);
+      expect(Math.abs(e.sheet.x - bodyX(en.x, info.size))).toBeLessThan(info.size * 0.2);
+      counts.add(Math.round(e.sheet.width / info.size * 100));
+      // A few white glints on the body.
+      const gs = glintsOf(e);
+      expect(gs).toHaveLength(3);
+      for (const g of gs) {
+        expect(Math.abs(g.x - bodyX(en.x, info.size))).toBeLessThan(info.size * 0.5);
+        expect(Math.abs(g.y - en.y)).toBeLessThan(info.size * 0.5);
+        expect(g.width).toBeLessThan(info.size * 0.5);
+      }
+    }
+    expect(counts.size).toBeGreaterThan(1);
+    // Glints do not pop all together: over the first frames the visible number goes up in steps.
+    // No painted crystal is standing on the field once the burst's own spikes have melted, while the freeze still holds.
+    r.run(s as never, 0.9);
+    expect(rimes.every((e) => e.on && share(e) > 0.999)).toBe(true);
+    const crystals = r.front.children.filter((c) => c.visible && (c as { texture?: Texture }).texture === shot());
+    expect(crystals).toHaveLength(0);
+    // It holds while frozen, then thaws, and nothing is left.
+    r.run(s as never, 3);
+    expect(out).toHaveLength(7);
+    expect(live(s)).toMatchObject({ throws: 0, shards: 0, ices: 0, cracks: 0, chunks: 0, spikes: 0, patches: 0, rimes: 0, held: 0 });
+    expect(r.front.children.filter((c) => c.visible)).toHaveLength(0);
+    expect(r.back.children.filter((c) => c.visible)).toHaveLength(0);
+    s.destroy();
+  });
+
+  it('glints pop on the body at uneven moments, chips fly off the rim of the sheet, it holds the freeze time (an elite half of it), then thaws top-down, cracks and melts', () => {
+    const r = rig();
+    const s = makeKnock(r.env);
+    const a = foe(1, 420, 45);
+    const e = foe(2, 470, 45, 'spray');
+    r.battle.enemies.push(a, e);
+    fridgeCast(s, [], 150, { x: 445, y: 45 });
+    toImpact(r, s);
+    const rime = (en: EnemyState): Rime => poolsOf(s).rimes.list.find((x) => x.on && x.en === en) as Rime;
+    expect(rime(e).hold).toBeCloseTo(0.75, 6);
+    expect(rime(a).hold).toBeCloseTo(1.5, 6);
+    const burst = (tex: string): number => r.stage.fx.ps.burst.mock.calls.filter((c) => (c[0] as { tex: string }).tex === tex).length;
+    const smoke0 = burst('smoke');
+    const shard0 = burst('shard');
+    // The glints of one body show up one after another, never all in one frame.
+    const steps = new Set<number>();
+    for (let i = 0; i < 30; i++) {
+      frames(r, s, 1);
+      steps.add(glintsOf(rime(a)).length);
+    }
+    expect([...steps].sort()).toEqual(expect.arrayContaining([0, 1, 2, 3]));
+    // The sheet's chips: a few, each its own size and speed (a clump on one side), thrown when it spreads, and no mist before the thaw.
+    const chips = r.stage.fx.ps.burst.mock.calls.filter((c) => (c[0] as { tex: string; count: number }).tex === 'shard' && (c[0] as { count: number }).count === 3);
+    expect(burst('shard') - shard0).toBeGreaterThanOrEqual(2);
+    expect(chips.length).toBeGreaterThanOrEqual(2);
+    const def = chips[0]![0] as { size: [number, number]; speed: [number, number]; count: number };
+    expect(def.size[1]).toBeGreaterThan(def.size[0] * 2);
+    expect(def.speed[1]).toBeGreaterThan(def.speed[0] * 3);
+    expect(burst('smoke')).toBe(smoke0);
+    // About 0.6 s in: both are blue and on their ice.
+    r.run(s as never, 0.1);
+    for (const en of [a, e]) {
+      expect(share(rime(en))).toBeCloseTo(1, 6);
+      expect(rime(en).sheet.visible).toBe(true);
+      expect(rime(en).crack.visible).toBe(false);
+    }
+    // The elite thaws first (about 0.75 s): the blue drains off it from the top down while the other still stands whole.
+    r.run(s as never, 0.2);
+    expect(share(rime(e))).toBeLessThan(0.97);
+    expect(share(rime(e))).toBeGreaterThan(0);
+    expect(rime(e).crop.frame.y + rime(e).crop.frame.height).toBeCloseTo(tex(enemyTextureKey(e.id)).frame.y + tex(enemyTextureKey(e.id)).frame.height, 6);
+    expect(rime(e).crack.visible).toBe(true);
+    expect(rime(e).crack.texture).toBe(knockArt().crack);
+    expect(rime(e).sheet.alpha).toBeLessThan(0.95);
+    expect(burst('smoke') - smoke0).toBeGreaterThanOrEqual(1);
+    expect(share(rime(a))).toBeCloseTo(1, 6);
+    expect(rime(a).sheet.alpha).toBeGreaterThan(0.9);
+    // Then the plain one thaws too, and nothing of either is left.
+    r.run(s as never, 0.9);
+    expect(share(rime(a))).toBeLessThan(0.97);
+    r.run(s as never, 2);
+    expect(live(s)).toMatchObject({ throws: 0, rimes: 0, ices: 0 });
+    expect(r.front.children.filter((c) => c.visible)).toHaveLength(0);
+    expect(r.back.children.filter((c) => c.visible)).toHaveLength(0);
+    s.destroy();
+  });
+
+  it('a boss gets no frost, and an enemy that dies while frozen lets all of its frost go at once', () => {
+    const r = rig();
+    const s = makeKnock(r.env);
+    const boss = foe(1, 420, 45, 'boss_blender');
+    const a = foe(2, 450, 45);
+    const b = foe(3, 480, 45);
+    r.battle.enemies.push(boss, a, b);
+    fridgeCast(s, [], 150, { x: 450, y: 45 });
+    toImpact(r, s);
+    const rimes = rimesOf(s);
+    expect(rimes.map((e) => (e.en as EnemyState).uid).sort()).toEqual([2, 3]);
+    frames(r, s, 30);
+    expect(rimes.every((e) => e.body.visible && e.sheet.visible && glintsOf(e).length > 0)).toBe(true);
+    b.hp = 0;
+    frames(r, s, 1);
+    const dead = rimes.find((e) => !e.on);
+    expect(dead).toBeDefined();
+    expect(dead!.body.visible).toBe(false);
+    expect(dead!.sheet.visible).toBe(false);
+    expect(dead!.crack.visible).toBe(false);
+    expect(glintsOf(dead!)).toHaveLength(0);
+    expect(rimes.filter((e) => e.on)).toHaveLength(1);
+    s.destroy();
+  });
+
+  it('forty fridge casts keep every pool bounded, the field gets no more pictures than the caps, and destroy frees them', () => {
+    const r = rig(2);
+    const s = makeKnock(r.env);
+    const list = crowd(r, 12, 4);
+    const before = JSON.stringify(r.battle.enemies);
+    for (let i = 0; i < 40; i++) {
+      fridgeCast(s, list);
+      r.run(s as never, 0.5 + (i % 3) * 0.1);
+    }
+    r.run(s as never, 3);
+    expect(JSON.stringify(r.battle.enemies)).toBe(before);
+    const p = s as unknown as Record<'throws' | 'shards' | 'ices' | 'cracks' | 'chunkPool' | 'spikes' | 'patches' | 'rimes', { list: unknown[] }>;
+    expect(p.throws.list.length).toBeLessThanOrEqual(3);
+    expect(p.shards.list.length).toBeLessThanOrEqual(22);
+    expect(p.ices.list.length).toBeLessThanOrEqual(22);
+    expect(p.cracks.list.length).toBeLessThanOrEqual(3);
+    expect(p.chunkPool.list.length).toBeLessThanOrEqual(12);
+    expect(p.spikes.list.length).toBeLessThanOrEqual(12);
+    expect(p.patches.list.length).toBeLessThanOrEqual(3);
+    expect(p.rimes.list.length).toBeLessThanOrEqual(22);
+    expect(r.front.children.length).toBeLessThanOrEqual(3 * 4 + 22 + 22 + 12 + 12 + 22 * 5);
+    expect(r.back.children.length).toBeLessThanOrEqual(3 + 3 + 22 * 2);
+    expect(live(s)).toMatchObject({ throws: 0, chunks: 0, spikes: 0, patches: 0, rimes: 0, ices: 0, held: 0 });
+    // Casting again on top of a burst still in the air never grows the pools.
+    for (let i = 0; i < 6; i++) {
+      fridgeCast(s, list);
+      r.run(s as never, 0.45);
+    }
+    expect(p.chunkPool.list.length).toBeLessThanOrEqual(12);
+    expect(p.spikes.list.length).toBeLessThanOrEqual(12);
+    expect(p.rimes.list.length).toBeLessThanOrEqual(22);
+    s.destroy();
+    expect(r.front.children.length).toBe(0);
+    expect(r.back.children.length).toBe(0);
+    expect(numberHoldsOf(r.battle).size).toBe(0);
+  });
+
+  it('on the low tier the burst is thinner: three pieces, two spikes a clump, a handful of frozen enemies with two glints each and fewer chips', () => {
+    const r = rig(0);
+    const s = makeKnock(r.env);
+    fridgeCast(s, crowd(r, 12, 4));
+    for (let i = 0; i < 10; i++) r.battle.enemies.push(foe(30 + i, 470 + i * 5, 60));
+    toImpact(r, s);
+    expect(live(s)).toMatchObject({ chunks: 3, spikes: 6 });
+    const rimes = rimesOf(s);
+    expect(rimes.length).toBeLessThanOrEqual(6);
+    expect(rimes.length).toBeGreaterThan(0);
+    frames(r, s, 60);
+    for (const e of rimes) {
+      expect(e.glintCount).toBe(2);
+      expect(glintsOf(e)).toHaveLength(2);
+    }
+    const chips = r.stage.fx.ps.burst.mock.calls.filter((c) => (c[0] as { tex: string; count: number }).tex === 'shard' && (c[0] as { count: number }).count === 3);
+    expect(chips.length).toBeGreaterThan(0);
+    expect(chips.every((c) => (c[3] as { count: number }).count === 0.5)).toBe(true);
+  });
+
+  it('the fridge under reduced motion: it appears and stands a moment, no fall, shake, stop, flash or flying pieces; then a simple frost burst fades and every enemy of the reach is blue at once on its ice (no creeping, no glints), and it fades away plainly', () => {
+    const r = rig(1, true);
+    const s = makeKnock(r.env);
+    const out = said(r);
+    const list = crowd(r, 4, 2);
+    r.battle.enemies.push(foe(40, 480, 70));
+    fridgeCast(s, list, 150);
+    for (const e of r.battle.enemies) numberHoldsOf(r.battle).defer(e, 5, 'damage', undefined, 0);
+    const f = fridgeOf(s);
+    frames(r, s, 6);
+    // It stands where it lands the whole time, not falling.
+    expect(f.glass.visible).toBe(true);
+    expect(f.glass.y).toBeGreaterThan(f.iy - 200);
+    expect(f.glass.rotation).toBe(0);
+    const y = f.glass.y;
+    frames(r, s, 2);
+    expect(f.glass.y).toBe(y);
+    toImpact(r, s);
+    expect(f.glass.visible).toBe(false);
+    expect(r.stage.shake).not.toHaveBeenCalled();
+    expect(r.stage.stop).not.toHaveBeenCalled();
+    expect(screenFx.flash).not.toHaveBeenCalled();
+    expect(r.stage.fx.shockwave).not.toHaveBeenCalled();
+    expect(r.stage.fx.ps.burst.mock.calls.some((c) => ['smoke', 'shard'].includes((c[0] as { tex: string }).tex))).toBe(false);
+    expect(live(s)).toMatchObject({ chunks: 0, spikes: 0, patches: 1 });
+    frames(r, s, 1);
+    const rimes = rimesOf(s);
+    expect(rimes.length).toBeGreaterThanOrEqual(1);
+    for (const e of rimes) {
+      expect(e.delay).toBe(0);
+      expect(e.body.visible).toBe(true);
+      expect(share(e)).toBeCloseTo(1, 6);
+      expect(e.sheet.visible).toBe(true);
+      expect(e.sheet.alpha).toBeGreaterThan(0.9);
+      expect(glintsOf(e)).toHaveLength(0);
+    }
+    // The end is a plain fade: the body stays whole and gets fainter, nothing is cropped.
+    r.run(s as never, 1.6);
+    for (const e of rimes.filter((x) => x.on)) {
+      expect(share(e)).toBeCloseTo(1, 6);
+      expect(e.body.alpha).toBeLessThan(0.78);
+    }
+    // No chips off the sheet and no thaw mist either.
+    const calls = r.stage.fx.ps.burst.mock.calls.map((c) => c[0] as { tex: string; count: number; shape?: { w: number } });
+    expect(calls.some((d) => d.tex === 'shard' && d.shape?.w === 14)).toBe(false);
+    expect(calls.some((d) => d.tex === 'smoke' && d.shape?.w === 40)).toBe(false);
+    r.run(s as never, 3);
+    expect(out).toHaveLength(4);
+    expect(live(s)).toMatchObject({ throws: 0, ices: 0, chunks: 0, spikes: 0, patches: 0, rimes: 0, held: 0 });
+  });
+
   it('paints its pictures once, in code', () => {
     expect(knockArt()).toBe(knockArt());
-    expect(Object.keys(knockArt()).sort()).toEqual(['block', 'crack', 'frost', 'glass', 'paw', 'stare']);
+    expect(Object.keys(knockArt()).sort()).toEqual(['block', 'crack', 'fridge', 'frost', 'glass', 'paw', 'sheet', 'stare']);
   });
 });
 

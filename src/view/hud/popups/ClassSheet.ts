@@ -7,7 +7,7 @@
 import { Container, Graphics, Point, type DestroyOptions, type Text } from 'pixi.js';
 import { fmt } from '@/core/format';
 import { t } from '@/core/i18n';
-import { CLASS_UPGRADE_BONUS, SYNERGY_TIER_AT, classDef, type ClassId } from '@/game';
+import { CLASS_UPGRADE_BONUS, SYNERGY_TIER_AT, classDef, relicSpec, type ClassId } from '@/game';
 import { Hand } from '../Hand';
 import { FROM_BELOW, pawBounds, placePaw, tipSpot } from '../handMath';
 import { Button, Color, drawDashedInset, drawIcon, drawPaper, drawPaperFace, fitLabel, Panel, paperSeed, Popup, punch, rarityName, Staged, TweenBag, uiLabel } from '@/ui';
@@ -40,6 +40,7 @@ interface TierRow {
   g: Graphics;
   dots: Graphics;
   check: Container;
+  text: Text;
   tier: number;
   need: number;
   h: number;
@@ -49,6 +50,7 @@ interface TierRow {
 interface Special {
   g: Graphics;
   check: Container;
+  words: Text;
 }
 
 /** The synergy steps, once built. */
@@ -57,6 +59,8 @@ interface Steps {
   goalT: Text;
   rows: TierRow[];
   special: Special;
+  /** What the steps' numbers were last worded for (`BattleApi.synergyScale`): the words are set again only when it changes. */
+  scale: number;
 }
 
 /** The upgrade block, once built. */
@@ -176,7 +180,7 @@ export class ClassSheet extends Popup<void> {
       const check = drawIcon('check', 38);
       check.position.set(W - SIDE - 34, y + h / 2);
       c.addChild(g, dots, count, text, check);
-      rows.push({ g, dots, check, tier: tierNo, need, h });
+      rows.push({ g, dots, check, text, tier: tierNo, need, h });
     }
     const sg = new Graphics();
     sg.position.set(0, SPECIAL_Y);
@@ -187,7 +191,7 @@ export class ClassSheet extends Popup<void> {
     const sCheck = drawIcon('check', 38);
     sCheck.position.set(W - SIDE - 34, SPECIAL_Y + 26);
     c.addChild(sg, name, words, sCheck);
-    this.steps = { haveT, goalT, rows, special: { g: sg, check: sCheck } };
+    this.steps = { haveT, goalT, rows, special: { g: sg, check: sCheck, words }, scale: 1 };
     this.refresh(false);
   }
 
@@ -273,9 +277,25 @@ export class ClassSheet extends Popup<void> {
     const steps = this.steps;
     if (steps) {
       const distinct = b.classDistinct(id);
-      steps.haveT.text = t('hud.class.have', { n: distinct });
+      // The purebred ribbon: its class counts one kind more (already in `distinct`) and reads x1.5, every other class is switched off (its
+      // steps stay dim, its ability too).
+      const scale = b.synergyScale(id);
+      const base = t('hud.class.have', { n: distinct });
+      const notes: string[] = [];
+      if (b.ribbonClass() === id) notes.push(t('hud.class.ribbonKinds', { n: relicSpec('purebred_ribbon').fx.ribbonKinds ?? 0 }));
+      if (scale > 1) notes.push(t('hud.class.boost', { x: Math.round(scale * 100) / 100 }));
+      steps.haveT.text = notes.length > 0 ? `${base} (${notes.join(', ')})` : base;
       const goal = nextTierGoal(distinct);
-      steps.goalT.text = goal ? t('hud.class.goal', { tier: goal.tier, n: goal.missing }) : t('hud.class.goalMax');
+      steps.goalT.text = scale === 0 ? t('hud.class.off') : goal ? t('hud.class.goal', { tier: goal.tier, n: goal.missing }) : t('hud.class.goalMax');
+      if (scale !== steps.scale) {
+        steps.scale = scale;
+        const def = classDef(id);
+        for (const r of steps.rows) {
+          r.text.text = def.tierText(r.tier as 1 | 2 | 3, scale || 1);
+          r.text.alpha = scale === 0 ? 0.45 : 1;
+        }
+        steps.special.words.alpha = scale === 0 ? 0.45 : 1;
+      }
       fitLabel(steps.goalT, W - SIDE * 2 - 8 - steps.haveT.width - 16, 24, 0.75);
       const tier = b.synergyTier(id);
       for (const r of steps.rows) this.drawRow(r, distinct, tier);

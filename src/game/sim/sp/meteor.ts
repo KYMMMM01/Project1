@@ -94,13 +94,12 @@ const point: PathPoint = { x: 0, y: 0, angle: 0 };
 export function travelledAfter(s: Sim, e: SimEnemy, ticks: number): number {
   let t = e.travelled;
   let left = e.shoveLeft;
-  const nap = 1 - (s.fx.enemySlow ?? 0);
   let haste = e.hasted ? e.hasteAmount : 0;
   if (e.spec.ability === 'enrage') {
     const bonus = BOSS_SPECS.enrage.maxBonus * (1 - e.hp / e.maxHp);
     if (bonus > haste) haste = bonus;
   }
-  const base = e.speed * (1 - e.slow) * nap * TICK;
+  const base = e.speed * (1 - e.slow) * TICK;
   const fish = e.fish;
   // The clock is added up tick by tick the way the simulation's is, so a status that ends exactly on a tick ends on the same one.
   let now = s.time;

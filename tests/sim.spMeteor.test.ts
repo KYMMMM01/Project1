@@ -155,12 +155,9 @@ describe('the prediction of where an enemy stands a second from now', () => {
     expect(travelledAfter(sim, e, 60)).toBeCloseTo(370, 9);
   });
 
-  it('follows its slow, its haste, the nap blanket and the whirl', () => {
+  it('follows its slow, its haste and the whirl', () => {
     check((sim, e) => applyStatus(sim, e, 'slow', 0.25, 30, null));
     check((sim, e) => hasteEnemy(sim, e, 0.3, 30));
-    check((sim) => {
-      sim.fx.enemySlow = 0.2;
-    });
     check((sim) => {
       sim.whirlUntil = sim.time + 0.5;
       sim.whirlSpeed = 0.4;

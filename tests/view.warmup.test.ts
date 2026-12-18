@@ -92,12 +92,27 @@ describe('the battle warm-up', () => {
     sound.steps.length = 0;
   });
 
-  it('links the particle shader first, before any picture', () => {
+  it('links the particle shader while the scene is built, before the queue runs anything', () => {
     const { b } = fake({});
     new BattleWarmup(b as unknown as BattleApi);
-    warm.update(1 / 60);
     expect(warmParticles).toHaveBeenCalledTimes(1);
-    expect(warm.has('pipe:particles')).toBe(true);
+    expect(warm.has('pipe:particles')).toBe(false);
+    drain();
+    expect(warmParticles).toHaveBeenCalledTimes(1);
+  });
+
+  it('builds the battle even when the particle shader fails to link', () => {
+    const { b } = fake({});
+    warmParticles.mockImplementationOnce(() => {
+      throw new Error('context lost');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(() => new BattleWarmup(b as unknown as BattleApi)).not.toThrow();
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('keeps the cats, toys, chests, paw and every kind of enemy ready, but not the backgrounds or the currency icons', () => {
@@ -120,7 +135,7 @@ describe('the battle warm-up', () => {
       for (const key of ['enemy_cucumber', 'boss_vacuum', 'unit_w_paw', 'relic_lucky_coin', 'icon_chest_wood', 'icon_hand']) expect(warm.has(`img:${key}`)).toBe(false);
       // The drawn effect pictures and the shader are still ahead of the first fight.
       expect(warm.has('img:fx_shot_arrow')).toBe(true);
-      expect(warm.has('pipe:particles')).toBe(true);
+      expect(warmParticles).toHaveBeenCalledTimes(1);
     } finally {
       startLean(0, '');
     }
@@ -136,7 +151,7 @@ describe('the battle warm-up', () => {
     expect(warm.pending).toBe(0);
   });
 
-  it('does the shader first, then the coming wave, then the one after it, then what may be needed some time', () => {
+  it('does the pipeline first, then the coming wave, then the one after it, then what may be needed some time', () => {
     const { b, asked } = fake({
       1: [{ enemy: 'clock', count: 3 }],
       2: [{ enemy: 'pill', count: 2 }],
@@ -153,7 +168,7 @@ describe('the battle warm-up', () => {
       warm.update(1 / 60);
     }
     const at = (key: string): number => order.indexOf(key);
-    expect(at('pipe:particles')).toBe(0);
+    expect(at('fx:vignette')).toBe(0);
     expect(at('img:enemy_clock')).toBeLessThan(at('img:enemy_pill'));
     expect(at('img:enemy_pill')).toBeLessThan(at('img:unit_w_paw'));
     // A carrier's ring is a line of the shared atlas: no picture of its own is asked for.

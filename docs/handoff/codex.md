@@ -104,3 +104,7 @@ Played: `shots/codex/foes_page` (the list at chapter 3, butler 2; the cucumber p
 Not verified: the cells section in Korean scrolled to the garden and vet cards, 1600 high, a language switch while the codex is open.
 
 REQUESTS: none.
+
+## 2026-12-17 the nap blanket's cell page
+
+Nothing here is committed. The cells section has a new kind, `blanket` (`CELL_KINDS`, with `tower`, `perch` and `cushion` in the `toy` group; `TOY_OF_CELL` maps it to `nap_blanket`): name `codex.cell.blanket.name` ("가운데 세로줄"), the text names the five middle-column tiles, tells that the top and bottom ones touch the lane (warriors reach from there) and, with the toy, the damage and skill gauge bonus read from `relicSpec('nap_blanket').fx` (`midColDamage`, `midColSp`). Its board picture uses a new tone `column` (berry wash and edge, as the battle's pink mark). Not verified: the page in English at 360 x 800, scrolled in the cells section.

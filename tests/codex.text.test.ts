@@ -6,7 +6,7 @@ import {
 } from '@/game/data/balance';
 import { tilesText } from '@/game/data/lengthText';
 import { BOSS_SPECS, ENEMY_SPECS } from '@/game/data/enemies';
-import { relicDef, relicSpec } from '@/game/data/relics';
+import { isClassQuest, relicDef, relicSpec } from '@/game/data/relics';
 import { stakeRules } from '@/game/data/stakes';
 import { unitSpec } from '@/game/data/units';
 import { CELL_COUNT, COLS, ROWS, PATH_LENGTH, isEdgeCell, pathPoint } from '@/game/geometry';
@@ -205,7 +205,17 @@ describe('codex monster pages quote the data', () => {
 });
 
 describe('codex toys', () => {
-  it('lists the 30 toys, by rarity, and prints the toy own effect text', () => {
+  it('leaves the four class quest toys out with the skills off', () => {
+    const quests = RELIC_IDS.filter(isClassQuest);
+    expect(quests).toHaveLength(4);
+    const off = toysFor('all', false);
+    for (const q of quests) expect(off).not.toContain(q);
+    expect(off).toHaveLength(RELIC_IDS.length - 4);
+    expect(toysFor('all', true)).toEqual([...RELIC_IDS]);
+    expect(TOY_RARITIES.flatMap((r) => toysFor(r, false)).sort()).toEqual(off.slice().sort());
+  });
+
+  it('lists every toy, by rarity, and prints the toy own effect text', () => {
     setLang('ko');
     expect(toysFor('all')).toEqual([...RELIC_IDS]);
     expect(TOY_FILTERS).toEqual(['all', ...TOY_RARITIES]);
@@ -218,12 +228,13 @@ describe('codex toys', () => {
     }
   });
 
-  it('marks exactly the three position toys with a diagram, on the cells the battle marks', () => {
+  it('marks exactly the four position toys with a diagram, on the cells the battle marks', () => {
     const boards = RELIC_IDS.filter((id) => toyBoard(id) !== null);
-    expect(boards).toEqual(['cat_tower', 'kneading_cushion', 'window_perch']);
+    expect(boards).toEqual(['cat_tower', 'kneading_cushion', 'window_perch', 'nap_blanket']);
     const marked = (id: Parameters<typeof toyBoard>[0]): number[] => (toyBoard(id)?.tones ?? []).flatMap((tone, c) => (tone ? [c] : []));
     expect(marked('cat_tower')).toEqual(Array.from({ length: COLS }, (_, c) => c));
     expect(marked('window_perch')).toEqual(Array.from({ length: CELL_COUNT }, (_, c) => c).filter(isEdgeCell));
+    expect(marked('nap_blanket')).toEqual([2, 7, 12, 17, 22]);
     const pairs = toyBoard('kneading_cushion');
     expect(marked('kneading_cushion')).toHaveLength(2);
     for (const c of marked('kneading_cushion')) expect(pairs?.cats.some((cat) => cat.cell === c)).toBe(true);

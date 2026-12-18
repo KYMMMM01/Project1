@@ -43,6 +43,13 @@ describe('which toys mark the board, and the cells each one boosts', () => {
     expect(cells).toContain(cellIndex(COLS - 1, ROWS - 1));
   });
 
+  it('the nap blanket boosts the middle column, top to bottom, cats or none; its two ends touch the walkway', () => {
+    expect(toyShape('nap_blanket')).toBe('column');
+    expect(toyCells('nap_blanket', NOBODY, [])).toEqual([2, 7, 12, 17, 22]);
+    expect(toyCells('nap_blanket', classes({ 11: 0 }), [])).toEqual([2, 7, 12, 17, 22]);
+    expect([2, 7, 12, 17, 22].filter(isEdgeCell)).toEqual([2, 22]);
+  });
+
   it('the kneading cushion boosts the cats that stand next to a cat of their own class, and nothing else', () => {
     expect(toyShape('kneading_cushion')).toBe('pairs');
     // Two warriors side by side (cells 1 and 2), a warrior alone far away (17), and a column of three rangers (3, 8 and 13).
@@ -57,22 +64,33 @@ describe('which toys mark the board, and the cells each one boosts', () => {
 
   it('every toy whose effect is keyed to where a cat stands is marked, and no other: the sunny spot has its own sun cells', () => {
     const marked = RELIC_IDS.filter((id) => toyShape(id) !== null).sort();
-    expect(marked).toEqual(['cat_tower', 'kneading_cushion', 'window_perch']);
+    expect(marked).toEqual(['cat_tower', 'kneading_cushion', 'nap_blanket', 'window_perch']);
     expect(toyShape('sunny_spot')).toBeNull();
     expect(toyShape('cat_tunnel')).toBeNull();
     expect(toyCells('yarn_ball', NOBODY, [])).toEqual([]);
   });
 
   it('gives each kind of toy its own colour, none of them the sun\'s mustard', () => {
-    const colours = new Set([toyColor('row'), toyColor('ring'), toyColor('pairs')]);
-    expect(colours.size).toBe(3);
+    const colours = new Set([toyColor('row'), toyColor('ring'), toyColor('column'), toyColor('pairs')]);
+    expect(colours.size).toBe(4);
   });
 
-  it('lists the positional toys once each in the order picked, at most three', () => {
+  it('lists the positional toys once each in the order picked, every one of them when a run holds them all', () => {
     const out: RelicId[] = [];
     expect(positionalToys(['yarn_ball', 'window_perch', 'sunny_spot', 'cat_tower', 'window_perch', 'kneading_cushion'], out)).toEqual(['window_perch', 'cat_tower', 'kneading_cushion']);
     expect(positionalToys([], out)).toEqual([]);
-    expect(MAX_TOYS).toBe(3);
+    const all: RelicId[] = ['cat_tower', 'window_perch', 'nap_blanket', 'kneading_cushion'];
+    expect(MAX_TOYS).toBe(all.length);
+    expect(positionalToys(['yarn_ball', ...all, 'cat_tower'], out)).toEqual(all);
+  });
+
+  it('nests the frames of all four toys on the one cell they share, each a step further in', () => {
+    // Cell 2 is in the top row, on the outer ring and in the middle column; with a warrior beside a warrior it is one of a pair too.
+    const all: RelicId[] = ['cat_tower', 'window_perch', 'nap_blanket', 'kneading_cushion'];
+    const cover = new Uint8Array(CELL_COUNT * MAX_TOYS);
+    coverage(all, classes({ 1: 0, 2: 0 }), cover);
+    expect(all.map((_, k) => cover[2 * MAX_TOYS + k])).toEqual([1, 1, 1, 1]);
+    expect(all.map((_, k) => depthOf(cover, 2, k))).toEqual([0, 1, 2, 3]);
   });
 
   it('boosts() agrees with the simulation\'s own rules for the row and the ring', () => {

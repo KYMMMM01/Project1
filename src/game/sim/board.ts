@@ -2,7 +2,7 @@
 import {
   CLASS_IDS, UNIT_IDS, type ClassId, type Fail, type OddsRow, type PityInfo, type RarityId, type SummonSource, type UnitId,
 } from '../api';
-import { CELL_COUNT, auraCells, cellCenterX, cellCenterY, cellRow, isEdgeCell, neighbors4 } from '../geometry';
+import { CELL_COUNT, auraCells, cellCenterX, cellCenterY, cellRow, isEdgeCell, isMidColumn, neighbors4 } from '../geometry';
 import {
   AWAKEN_COST, AWAKEN_MIN_TIER, CLASS_UPGRADE_BONUS, CLASS_UPGRADE_COSTS, DODGE_CAP, HAZARD_RECOVER, LEVEL_DAMAGE_STEP,
   MERGE_START_CHARGE, MOLT_COSTS, MOLT_LIMIT, OFFER_OPTIONS, OFFER_REROLLS, PITY_LIMIT, SELL_FISH, SELL_PURR,
@@ -75,7 +75,7 @@ export function makeUnit(s: Sim, id: UnitId, cell: number, charge: number, sp: n
     stats: { ...spec.base }, buffAttackSpeed: 0, buffDamage: 0, shielded: false, dodge: 0, kills: 0, damageDealt: 0,
     spec, level, classIndex: classIndexOf(spec.classId), rarityIndex: unitRarityIndex(id), unitIndex: UNIT_INDEX[id],
     recoverAt: 0, searchAfter: 0, attackCount: 0, coinAt: 0,
-    perk: perkTotals(spec.perks, level), armorIgnore: 0, statusMult: 1, ricochet: 0, spCheckAt: 0, removed: false, clone: [],
+    perk: perkTotals(spec.perks, level), armorIgnore: 0, statusMult: 1, ricochet: 0, spCheckAt: 0, duel: null, removed: false, clone: [],
   };
   const coin = spec.aura.coinRain;
   unit.coinAt = coin ? s.time + coin.every : 0;
@@ -145,6 +145,16 @@ export function placeGift(s: Sim, id: UnitId): boolean {
 
 const presence = new Uint8Array(CLASS_IDS.length * RARITIES.length);
 
+/**
+ * What a class's synergy numbers are multiplied by: the golden catnip's step, and the purebred ribbon's (`Sim.ribbonCls`: its class gains
+ * `ribbonScale` more, every other class 0, which also takes its tier and its ability away). 1 without either.
+ */
+export function synergyScaleOf(s: Sim, ci: number): number {
+  const k = 1 + (s.fx.synergyScale ?? 0);
+  if (s.ribbonCls < 0) return k;
+  return ci === s.ribbonCls ? k * (1 + (s.fx.ribbonScale ?? 0)) : 0;
+}
+
 /** Counts the distinct unit types per class that count (the first rank does not) and announces tier changes. */
 function updateSynergy(s: Sim): void {
   presence.fill(0);
@@ -152,12 +162,15 @@ function updateSynergy(s: Sim): void {
     const u = s.units[c];
     if (u && u.rarityIndex >= SYNERGY_MIN_RANK) presence[u.classIndex * RARITIES.length + u.rarityIndex] = 1;
   }
-  const k = 1 + (s.fx.synergyScale ?? 0);
   for (let ci = 0; ci < CLASS_IDS.length; ci++) {
     let distinct = 0;
     for (let r = 0; r < RARITIES.length; r++) distinct += presence[ci * RARITIES.length + r] as number;
+    // The purebred ribbon's class counts `ribbonKinds` more once one of its cats counts (`distinct` is what every reader sees: sheet, capsule).
+    if (ci === s.ribbonCls && distinct > 0) distinct += s.fx.ribbonKinds ?? 0;
     const previous = s.tier[ci] as number;
-    const tier = tierForDistinct(distinct);
+    const k = synergyScaleOf(s, ci);
+    // A class the ribbon switched off has no tier (the HUD shows none); `distinct` still counts its cats.
+    const tier = k === 0 ? 0 : tierForDistinct(distinct);
     s.distinct[ci] = distinct;
     s.tier[ci] = tier;
     s.special[ci] = tier >= 3 ? 1 : 0;
@@ -180,6 +193,12 @@ const bellSpeed = new Float64Array(CELL_COUNT);
 const bardDamage = new Float64Array(CELL_COUNT);
 const dodgeAt = new Float64Array(CELL_COUNT);
 const shield = new Uint8Array(CELL_COUNT);
+
+/** The roomy bed's damage bonus for every cat now: `bedDamage` for each empty tile, counting at most `bedCap` of them. 0 without the toy. */
+export function bedBonusOf(s: Sim): number {
+  const per = s.fx.bedDamage;
+  return per ? per * Math.min(emptyCellCount(s), s.fx.bedCap ?? CELL_COUNT) : 0;
+}
 
 /** Recomputes every unit's final stats from level, upgrades, synergies, relics and neighbours. */
 export function recomputeStats(s: Sim): void {
@@ -212,6 +231,7 @@ export function recomputeStats(s: Sim): void {
     if (aura.boardSpeed !== undefined && aura.boardSpeed * scale > lucky) lucky = aura.boardSpeed * scale;
   }
   const trick = s.tierData[TRICKSTER] as SynergyTier;
+  const bed = bedBonusOf(s);
   // The chapter's special cell: its one bonus (and what the prime spot toy adds to it) for the cat that stands on it.
   const cellStat = s.cellSpec.stat;
   const cellBonus = s.cellSpec.value + (fx.sunSpeed ?? 0);
@@ -247,6 +267,7 @@ export function recomputeStats(s: Sim): void {
     dmg += physical ? fx.damagePhysical ?? 0 : fx.damageMagic ?? 0;
     if (u.rarityIndex >= 3) dmg += fx.royalDamage ?? 0;
     if (row === 0) dmg += fx.topRowDamage ?? 0;
+    if (isMidColumn(c)) dmg += fx.midColDamage ?? 0;
     if (fx.sameClassNeighbourDamage) {
       for (const n of NEIGHBORS[c] as number[]) {
         const o = s.units[n];
@@ -257,6 +278,7 @@ export function recomputeStats(s: Sim): void {
       }
     }
     dmg += bardDamage[c] as number;
+    dmg += bed;
     const onCell = s.sunCell[c] === 1;
     if (onCell) dmg += cellDamage;
 
@@ -317,7 +339,7 @@ export function summonCostOf(s: Sim): number {
   if (s.tutorialFree > 0) return 0;
   const cap = SUMMON_CAP - (s.fx.costCapCut ?? 0);
   const base = Math.min(cap, SUMMON_BASE + SUMMON_STEP * s.paidSummons);
-  const permille = Math.round((1 - (s.fx.costCut ?? 0)) * 1000) * s.costMultPermille;
+  const permille = Math.round((1 - (s.fx.costCut ?? 0) + (s.fx.summonCostUp ?? 0)) * 1000) * s.costMultPermille;
   return Math.ceil((base * permille) / 1_000_000 - 1e-9);
 }
 
@@ -568,7 +590,9 @@ export function awakenable(s: Sim, cell: number): Fail | null {
   const unit = s.units[cell];
   if (!unit) return 'empty_cell';
   if (unit.rarityIndex !== 3) return 'not_legendary';
-  if ((s.tier[unit.classIndex] as number) < AWAKEN_MIN_TIER) return 'synergy_too_low';
+  // A class the purebred ribbon switched off has no tier left to read, but it still awakens on the step its cats reach.
+  const step = synergyScaleOf(s, unit.classIndex) === 0 ? tierForDistinct(s.distinct[unit.classIndex] as number) : (s.tier[unit.classIndex] as number);
+  if (step < AWAKEN_MIN_TIER) return 'synergy_too_low';
   return null;
 }
 
@@ -642,6 +666,17 @@ export function cmdUpgradeClass(s: Sim, classId: ClassId): Fail | null {
   refresh(s);
   if (s.ev.has('upgrade')) s.ev.emit('upgrade', { kind: 'class', classId, level: s.classLevels[ci] as number });
   return null;
+}
+
+/** Retirement: every class gains `levels` class upgrade levels at once (at most the last one, no fish given back), announced like a bought one. */
+export function retireClasses(s: Sim, levels: number): void {
+  for (let ci = 0; ci < CLASS_IDS.length; ci++) {
+    const lv = Math.min(CLASS_UPGRADE_COSTS.length, (s.classLevels[ci] as number) + levels);
+    if (lv === s.classLevels[ci]) continue;
+    s.classLevels[ci] = lv;
+    if (s.ev.has('upgrade')) s.ev.emit('upgrade', { kind: 'class', classId: CLASS_IDS[ci] as ClassId, level: lv });
+  }
+  refresh(s);
 }
 
 export function summonGradeCostOf(s: Sim): number {

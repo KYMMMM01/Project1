@@ -1,5 +1,5 @@
 /** Wave and act flow, relic offers, danger and overflow, victory, defeat and revive (rules §2, §3, §13). */
-import { type EnemyId, type Fail, type PendingChoice, type RelicId, type RunStats, type UnitId } from '../api';
+import { CLASS_IDS, type ClassId, type EnemyId, type Fail, type PendingChoice, type RelicId, type RunStats, type UnitId } from '../api';
 import type { Rng } from '@/core/rng';
 import { CELL_COUNT } from '../geometry';
 import {
@@ -8,12 +8,13 @@ import {
   RELIC_RARITY_WEIGHTS, SPAWN_START, SPAWN_WINDOW, SUN_CELLS, TICK, WAVE_FISH_BASE, WAVE_FISH_PER_WAVE, FIRST_SUN_CELLS,
   START_RARITY_WEIGHTS, specialHp, specialLimit,
 } from '../data/balance';
-import { COUNTER_RELICS, RELIC_FX_KEYS, relicSpec, START_TOYS } from '../data/relics';
+import { COUNTER_RELICS, RELIC_FX_KEYS, RETIRE_ACTS, isClassQuest, isRetirement, isStartOnly, relicSpec, START_TOYS } from '../data/relics';
+import { questOf } from './quests';
 import { RARITIES, RELIC_RARITY } from '../data/roster';
 import { SP_ROWS } from '../data/spSkills';
 import { GOLD_DUNGEON_BOSS_HP, GOLD_DUNGEON_BOSS_LIMIT } from '../data/goldDungeon';
 import { actFeatures, actOf, waveEntries } from '../data/waves';
-import { openSummonOffer, placeRandomCommon, refresh } from './board';
+import { openSummonOffer, placeRandomCommon, refresh, retireClasses } from './board';
 import { startBoss } from './boss';
 import { refreshLaser } from './combat';
 import { addFish, addPurr, earnFish } from './economy';
@@ -90,13 +91,16 @@ export function rebuildFx(s: Sim): void {
   }
 }
 
-export function gainRelic(s: Sim, id: RelicId): void {
+/** `cls` is the class the purebred ribbon is tied to (a ribbon given without one changes nothing). */
+export function gainRelic(s: Sim, id: RelicId, cls?: ClassId): void {
   const before = sunCountOf(s);
   s.relics.push(id);
   rebuildFx(s);
   const fx = relicSpec(id).fx;
+  if (fx.ribbon && cls !== undefined) s.ribbonCls = CLASS_IDS.indexOf(cls);
+  // Retirement: the picks still to come are given up (`offerPool` is empty from now on) and every class rises at once.
+  if (fx.retire) retireClasses(s, fx.retireLevels ?? 0);
   if (fx.instantFish) addFish(s, fx.instantFish, 'relic');
-  if (fx.feederEvery) s.feederAt = s.time + fx.feederEvery;
   if (fx.starEvery) s.starAt = s.time + fx.starEvery;
   if (fx.laserDuration || fx.laserCooldownCut) refreshLaser(s);
   // A toy that adds to the limit of an elite or a boss, gained while one is being fought (the lucky cat's toy capsule), counts for that fight too.
@@ -131,13 +135,31 @@ function capsuleRarityRow(act: number): readonly number[] {
   return RELIC_RARITY_WEIGHTS[index] as readonly number[];
 }
 
-type OfferSource = 'stage' | 'capsule' | 'start';
+export type OfferSource = 'stage' | 'capsule' | 'start';
 type RelicPending = Extract<PendingChoice, { kind: 'relic' }>;
 
-/** The toys an offer of this kind can hold: unlocked, not held, and for a capsule or the start pick only the kinds those allow. */
-function offerPool(s: Sim, source: OfferSource): RelicId[] {
+/**
+ * The toys an offer of this kind can hold: unlocked, not held, and for a capsule or the start pick only the kinds those allow. The toys of
+ * the start pick (the class quests, the roomy bed, the purebred ribbon) only before the first wave, a class quest also only with the gauge
+ * skills on and for a class the run allows (the daily "no rangers" rule); retirement only in the stage pick at the end of an act of
+ * `RETIRE_ACTS` (`act`) and only when the run has a stage pick after it (the daily's act 3 is its last: retirement there would give up
+ * nothing); none once retirement is held. Filtered before any draw, so a run that can never see one draws exactly as before.
+ */
+export function offerPool(s: Sim, source: OfferSource, act = 0): RelicId[] {
+  if (s.fx.retire) return [];
   const owned = new Set<RelicId>(s.relics);
-  return s.relicPool.filter((r) => !owned.has(r) && (source !== 'capsule' || capsuleToyOk(r)) && (source !== 'start' || START_TOYS.includes(r)));
+  return s.relicPool.filter(
+    (r) => !owned.has(r) && (source !== 'capsule' || capsuleToyOk(r)) && (source !== 'start' || START_TOYS.includes(r)) && placeOk(s, r, source, act),
+  );
+}
+
+function placeOk(s: Sim, r: RelicId, source: OfferSource, act: number): boolean {
+  if (isRetirement(r)) return source === 'stage' && RETIRE_ACTS.includes(act) && (s.endless || (act + 1) * ACT_LENGTH < s.totalWaves);
+  if (!isStartOnly(r)) return true;
+  if (source !== 'start') return false;
+  if (!isClassQuest(r)) return true;
+  const q = questOf(r);
+  return s.spOn && q !== null && s.allowedClasses.includes(q.classId);
 }
 
 /**
@@ -149,7 +171,7 @@ function offerPool(s: Sim, source: OfferSource): RelicId[] {
 function rollRelicOffer(s: Sim, act: number, avoid: readonly RelicId[], source: OfferSource = 'stage'): RelicId[] {
   const capsule = source === 'capsule';
   const rng = capsule ? capsuleRng(s, 'toy') : s.rng.toy;
-  let pool = offerPool(s, source);
+  let pool = offerPool(s, source, act);
   const count = s.relicChoices;
   if (avoid.length > 0 && pool.filter((r) => !avoid.includes(r)).length >= count) pool = pool.filter((r) => !avoid.includes(r));
   if (s.startPick) return oneRarityOffer(s, act, source, rng, pool, count);
@@ -209,7 +231,7 @@ function oneRarityOffer(s: Sim, act: number, source: OfferSource, rng: Rng, pool
 /** The toys a card of this offer could be swapped for: those of the offer's rarity it may hold that are not on the table. */
 function spareToys(s: Sim, table: readonly RelicId[], source: OfferSource): RelicId[] {
   const rarity = RELIC_RARITY[table[0] as RelicId];
-  return offerPool(s, source).filter((r) => RELIC_RARITY[r] === rarity && !table.includes(r));
+  return offerPool(s, source, s.offerAct).filter((r) => RELIC_RARITY[r] === rarity && !table.includes(r));
 }
 
 /**
@@ -224,11 +246,28 @@ function openRelicOffer(s: Sim, act: number): boolean {
   const options = rollRelicOffer(s, act, []);
   if (options.length === 0) return false;
   s.offerAct = act;
-  s.pending = { kind: 'relic', options, freeRerolls: s.freeRerolls, paidRerollUsed: s.paidRerollUsed, picksLeft: s.relicPicks, source: 'stage', ...swapFields(s, options, 'stage') };
+  const pending: RelicPending = { kind: 'relic', options, freeRerolls: s.freeRerolls, paidRerollUsed: s.paidRerollUsed, picksLeft: s.relicPicks, source: 'stage', ...swapFields(s, options, 'stage') };
+  takePrepaid(s, pending);
+  s.pending = pending;
   s.phase = 'choice';
   s.resumePhase = 'wave';
   if (s.ev.has('relicOffer')) s.ev.emit('relicOffer', { options, freeRerolls: s.freeRerolls, picksLeft: s.relicPicks });
   return true;
+}
+
+/**
+ * A paid reroll bought before the app died and lost with the run's state after its last save (`BattleInit.prepaidReroll`) comes back on
+ * this offer, as the paid reroll would have given it: a swap more on every card, or one free reroll without card swaps. An offer with no
+ * toy left to swap in keeps it for the next one.
+ */
+function takePrepaid(s: Sim, pending: RelicPending): void {
+  if (!s.prepaidReroll || s.paidRerollUsed) return;
+  if (pending.swaps && !pending.spare) return;
+  s.prepaidReroll = false;
+  s.paidRerollUsed = true;
+  pending.paidRerollUsed = true;
+  if (pending.swaps) pending.swaps = pending.swaps.map((n) => n + 1);
+  else pending.freeRerolls = ++s.freeRerolls;
 }
 
 /**
@@ -239,7 +278,9 @@ export function openStartPick(s: Sim): void {
   const options = rollRelicOffer(s, 0, [], 'start');
   if (options.length === 0) return;
   s.offerAct = 0;
-  s.pending = { kind: 'relic', options, freeRerolls: 0, paidRerollUsed: s.paidRerollUsed, picksLeft: 1, source: 'start', ...swapFields(s, options, 'start') };
+  const pending: RelicPending = { kind: 'relic', options, freeRerolls: 0, paidRerollUsed: s.paidRerollUsed, picksLeft: 1, source: 'start', ...swapFields(s, options, 'start') };
+  takePrepaid(s, pending);
+  s.pending = pending;
   s.phase = 'choice';
   s.resumePhase = 'prep';
   if (s.ev.has('relicOffer')) s.ev.emit('relicOffer', { options, freeRerolls: 0, picksLeft: 1, source: 'start' });
@@ -268,17 +309,22 @@ export function openCapsuleToy(s: Sim): void {
   if (s.ev.has('relicOffer')) s.ev.emit('relicOffer', { options, freeRerolls, picksLeft, source: 'capsule' });
 }
 
-export function cmdPickRelic(s: Sim, index: number): Fail | null {
+/**
+ * Takes the card at `index`. The purebred ribbon needs `cls`, a class the run allows (`Sim.allowedClasses`): it is part of the command so a
+ * replay holds it. Retirement ends the offer whatever picks it had left (the toy box's second one).
+ */
+export function cmdPickRelic(s: Sim, index: number, cls?: ClassId): Fail | null {
   if (s.phase === 'won' || s.phase === 'lost') return 'not_in_battle';
   const pending = s.pending;
   if (s.phase !== 'choice' || !pending || pending.kind !== 'relic') return 'not_available';
   const id = pending.options[index];
   if (id === undefined) return 'not_available';
+  if (relicSpec(id).fx.ribbon && (cls === undefined || !s.allowedClasses.includes(cls))) return 'not_available';
   pending.options.splice(index, 1);
   pending.swaps?.splice(index, 1);
   pending.picksLeft--;
-  gainRelic(s, id);
-  if (pending.picksLeft > 0 && pending.options.length > 0) return null;
+  gainRelic(s, id, cls);
+  if (pending.picksLeft > 0 && pending.options.length > 0 && !s.fx.retire) return null;
   s.pending = null;
   if (pending.source === 'capsule' || pending.source === 'start') {
     // A pick a toy capsule opened in the middle of a wave: the wave goes on where it was; its stage and timers are not touched. The start
@@ -425,9 +471,18 @@ function spawnTarget(s: Sim): void {
 }
 
 /** Pays the end-of-wave reward and announces it. Returns the fish paid. */
+/** The interest feeder's interest on the fish held now: what the end of the wave pays on top of its reward (0 without the toy). */
+export function interestOf(s: Sim): number {
+  const per = s.fx.interestPer;
+  return per ? Math.min(s.fx.interestCap ?? 0, Math.floor(s.fish / per)) : 0;
+}
+
 function payWave(s: Sim, called: boolean, bonus: number): void {
   const reward = Math.floor((WAVE_FISH_BASE + WAVE_FISH_PER_WAVE * s.wave) * (1 + (s.tierData[3]?.rewardMult ?? 0)) + 1e-9);
-  let paid = earnFish(s, reward + (s.fx.waveFish ?? 0), 'wave');
+  // The interest is counted on the fish kept through the wave, before its reward comes in.
+  const interest = interestOf(s);
+  addFish(s, interest, 'relic');
+  let paid = interest + earnFish(s, reward + (s.fx.waveFish ?? 0), 'wave');
   if (bonus > 0) paid += earnFish(s, bonus, 'call');
   if (s.wave > s.wavesCleared) s.wavesCleared = s.wave;
   if (s.ev.has('waveEnd')) s.ev.emit('waveEnd', { wave: s.wave, fish: paid, called });

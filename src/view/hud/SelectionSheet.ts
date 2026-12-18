@@ -257,7 +257,7 @@ export class SelectionSheet {
     const cat = this.helpers.at(this.cell);
     const facts = withOwnWard(cat ? buffFacts(cat) : [], u.id, u.dodge);
     const buffKey = facts.map((f) => `${f.kind}${Math.round((f.value ?? 0) * 100)}${f.from.join('+')}`).join(',');
-    const key = [u.id, Math.round(u.dodge * 100), Math.round(u.stats.damage), interval, Math.round(u.stats.range), b.synergyTier(unitClass(u.id)), b.purr, b.awakenCost(), b.units.filter((o) => o?.id === u.id).length, b.canAwaken(this.cell), buffKey].join('|');
+    const key = [u.id, Math.round(u.dodge * 100), Math.round(u.stats.damage), interval, Math.round(u.stats.range), b.synergyTier(unitClass(u.id)), b.purr, b.awakenCost(), b.units.filter((o) => o?.id === u.id).length, b.canAwaken(this.cell), b.skillForm(u.id), buffKey].join('|');
     if (key === this.shownKey) return;
     this.shownKey = key;
     const def = unitDef(u.id);
@@ -307,7 +307,7 @@ export class SelectionSheet {
     // With skills on, a cat that has one also wears the skill's ring on its photo, and the "i" bubble carries the skill's name and line after the ability line.
     const hasSkill = hasSkillText(u.id, b.spOn);
     this.fullSkill = def.skillText();
-    const bubbleText = withSkillText(u.id, this.fullSkill, b.spOn);
+    const bubbleText = withSkillText(u.id, this.fullSkill, b.spOn, b.skillForm(u.id));
     const skill = uiLabel(this.fullSkill, { size: 24, color: Color.inkSoft, anchorX: 0, align: 'left' });
     const lineW = box.content.x + box.content.w - TEXT_X;
     this.fitLine(skill, lineW);

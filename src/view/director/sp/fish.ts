@@ -25,7 +25,7 @@
  * The big flask's fish is STATE, not staging: a cast the stage rule dropped still turns the enemy into a fish (the simulation did), so the fish appears
  * quietly (a short pop, no flask, no smoke, no sound) when the `status` event says so, and a fish the scene never heard of is found by looking at
  * `EnemyState.fish`. The picture needs no image file: the fish is `icon_fish`, the flasks `shot_flask`, the smoke `burst_puff` and the particle atlas, the face
- * the enemy's own art, the chips painted in code (`fishArt.ts`). Pieces are pooled (ten flasks, four fish), the smoke is the particle pool's (priority 1 and
+ * the enemy's own art, the chips painted in code (`fishArt.ts`). Pieces are pooled (fourteen flasks, eight fish), the smoke is the particle pool's (priority 1 and
  * 0); a lower quality tier gets fewer; under reduced motion nothing flies, flops or smokes (each flask fades in on its enemy, the fish pops in by fading) and
  * nothing shakes.
  */
@@ -59,9 +59,9 @@ const STAGGER = 0.035;
 const FLOP = 0.35;
 const WARN_SECONDS = 0.55;
 const WARN_RATE = 1.45;
-/** The most flasks alive (two casts' worth), fish at once, and how long a fish no event ended is kept past its time. */
-const THROWS = 10;
-const FISH_MAX = 4;
+/** The most flasks alive (a form cast throws six small ones and the big one, and its springs follow), fish at once, and how long a fish no event ended is kept past its time. */
+const THROWS = 14;
+const FISH_MAX = 8;
 const GRACE = 1.6;
 /** The scene looks for fish it was not told about every this many frames. */
 const RECONCILE_EVERY = 10;
@@ -98,6 +98,18 @@ const SWEAT: EmitDef = {
   tex: 'droplet', prio: 0, count: 1, life: [0.35, 0.5], speed: [30, 60], dir: -Math.PI / 2 - 0.8, spread: 0.5, gravity: 520, drag: 0.6, size: [9, 13], sizeEnd: [7, 10],
   colors: [Hue.iceLight, Hue.ice], alpha: 0.95, fadeIn: 0, fadeOut: 0.4,
 };
+/**
+ * Popcorn Flasks: a fish pops. A few puffs of different sizes and speeds jump up in a clump (not a ring) and fall back, with two glints of gold;
+ * the heavier ones fly lower and the smaller ones highest, as kernels do.
+ */
+const POPCORN: EmitDef = {
+  tex: 'smoke', prio: 1, count: 5, life: [0.35, 0.7], shape: { type: 'circle', r: 6 }, speed: [70, 260], dir: -Math.PI / 2, spread: 1.0, gravity: 620, drag: 0.8,
+  size: [12, 30], sizeEnd: [10, 26], rot: [0, TAU], spin: [-5, 5], colors: [Hue.cream, FISH_PINK_LIGHT, Hue.cream], alpha: 1, fadeIn: 0, fadeOut: 0.45,
+};
+const KERNEL: EmitDef = {
+  tex: 'sparkle', prio: 0, count: 2, life: [0.3, 0.55], speed: [120, 300], dir: -Math.PI / 2, spread: 0.7, gravity: 540, drag: 0.6, size: [9, 17], sizeEnd: [4, 8],
+  rot: [0, TAU], spin: [-8, 8], colors: [Hue.gold, Hue.cream], alpha: 1, fadeIn: 0, fadeOut: 0.5,
+};
 const DRIP: EmitDef = {
   tex: 'droplet', prio: 0, count: 1, life: [0.3, 0.45], speed: [10, 36], dir: Math.PI / 2, spread: 1.2, gravity: 260, drag: 1, size: [7, 10], sizeEnd: [4, 7],
   colors: [Hue.iceLight, Hue.ice], alpha: 0.85, fadeIn: 0, fadeOut: 0.5,
@@ -111,6 +123,8 @@ class Throw extends Piece {
   readonly flask = new Sprite();
   readonly stand = new Sprite();
   big = false;
+  /** A popcorn flask: its enemy stays on the field (it is turned into a fish, not taken off), so there is no stand-in and nothing is held. */
+  pops = false;
   uid = 0;
   /** The enemy's drawn size (how big its puff is) and its place. */
   size = 56;
@@ -258,6 +272,7 @@ class FishScene implements SpScene<'fish'> {
       ev.on('status', (e) => this.safe('status', () => this.onStatus(e))),
       ev.on('fishEnd', (e) => this.safe('end', () => this.onEnd(e))),
       ev.on('enemyDie', (e) => this.safe('die', () => this.onDie(e))),
+      ev.on('fishPop', (e) => this.safe('pop', () => this.onPop(e))),
     );
   }
 
@@ -292,23 +307,53 @@ class FishScene implements SpScene<'fish'> {
       f.until = battle.time + d.big.seconds;
       f.lock = d.big.lock;
       f.en = this.find(d.big.uid) ?? f.en;
-      this.throwFlask(true, d.big.uid, d.big.x, d.big.y, sx, sy, i++, calm, f.en);
+      this.throwFlask(true, false, d.big.uid, d.big.x, d.big.y, sx, sy, i++, calm, f.en);
     }
+    for (const s of d.pop) this.throwPop(s.uid, s.x, s.y, sx, sy, i++, calm, d.popSeconds);
     for (const s of d.small) {
       // The kill is expected: its reward and its death wait for the flask (`fishHold.ts`).
       this.holds.expect(s.uid, s.x, s.y, battle.time + FISH_HOLD_MAX);
-      this.throwFlask(false, s.uid, s.x, s.y, sx, sy, i++, calm, this.find(s.uid));
+      this.throwFlask(false, false, s.uid, s.x, s.y, sx, sy, i++, calm, this.find(s.uid));
     }
     stage.play(stage.rules.skill, 'sp_flask_toss', 0.9, 1, 0.03, stage.panOf(sx));
   }
 
-  private throwFlask(big: boolean, uid: number, x: number, y: number, sx: number, sy: number, i: number, calm: boolean, en: EnemyState | null): void {
+  /** A popcorn flask to `uid`: the enemy waits for it as a fish-to-be (its `status` comes with the cast, and the flask's landing lets the fish out). */
+  private throwPop(uid: number, x: number, y: number, sx: number, sy: number, i: number, calm: boolean, seconds: number): void {
+    const f = this.fishFor(uid, true);
+    f.loud = true;
+    f.mode = 'wait';
+    f.boss = false;
+    f.at = this.env.battle.time;
+    f.seconds = seconds;
+    f.until = f.at + seconds;
+    f.lock = 0;
+    f.en = this.find(uid) ?? f.en;
+    this.throwFlask(false, true, uid, x, y, sx, sy, i, calm, f.en);
+  }
+
+  /** A pop: kernels jump from the fish and a new flask springs from it to the next weak enemy. */
+  private onPop(e: BattleEvents['fishPop']): void {
+    const { stage } = this.env;
+    if (!stage.reduced) {
+      const kids = stage.detail === 0 ? 0.5 : 1;
+      stage.fx.ps.burst(POPCORN, e.x, e.y - 10, { count: kids });
+      if (stage.detail > 0) stage.fx.ps.burst(KERNEL, e.x, e.y - 14, { count: 1 });
+    }
+    stage.play(stage.rules.skill, 'sp_flask_mini', 0.8, 1.25, 0.06, stage.panOf(e.x), stage.stagger('flask', 0.06));
+    if (e.next) this.throwPop(e.next.uid, e.next.x, e.next.y, e.x, e.y - 24, 0, stage.reduced, e.seconds);
+  }
+
+  private throwFlask(
+    big: boolean, pops: boolean, uid: number, x: number, y: number, sx: number, sy: number, i: number, calm: boolean, en: EnemyState | null,
+  ): void {
     const t = this.throws.take();
     const life = big ? FLY_BIG : FLY_SMALL;
     t.start(life[0], life[1]);
     t.age.battle = -STAGGER * i;
     t.age.real = -STAGGER * i;
     t.big = big;
+    t.pops = pops;
     t.uid = uid;
     const info = en ? enemyInfo(en.id) : null;
     t.size = info ? info.size : 56;
@@ -325,7 +370,7 @@ class FishScene implements SpScene<'fish'> {
     t.flask.visible = false;
     t.hasStand = false;
     t.stand.visible = false;
-    if (!big) {
+    if (!big && !pops) {
       const view = this.env.ctx.enemyView?.(uid);
       const spr = view && !view.destroyed ? view.getChildByLabel('sprite', true) : null;
       const texture = en ? tex(enemyTextureKey(en.id)) : spr instanceof Sprite ? spr.texture : null;
@@ -395,6 +440,12 @@ class FishScene implements SpScene<'fish'> {
       stage.fx.fleck(paint('burst_puff'), t.ex, t.ey, { life: 0.24, size: info * 0.7, sizeEnd: info * 1.05, color: FISH_PINK_LIGHT, alpha: 0.9, fadeAt: 0.35 });
     }
     stage.play(stage.rules.skill, 'sp_flask_mini', 0.9, 1, 0.08, stage.panOf(t.ex), stage.stagger('flask', 0.06));
+    if (t.pops) {
+      // The enemy stays: the flask turns it into a fish out of the small puff (nothing is held, nothing leaves).
+      const f = this.fishes.find((x) => x.uid === t.uid && x.mode === 'wait');
+      if (f) this.pop(f);
+      return;
+    }
     this.holds.release(t.uid);
   }
 

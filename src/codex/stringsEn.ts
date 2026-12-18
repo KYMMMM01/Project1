@@ -156,6 +156,8 @@ export const EN: Record<string, string> = {
   'codex.cell.tower.text': 'The {cells} tiles of the top row. With the {toy}, a cat standing here gets {range}% more range and {damage}% more damage.',
   'codex.cell.perch.name': 'Outer ring',
   'codex.cell.perch.text': 'The {cells} tiles that run round the edge of the board, next to the lane. With the {toy}, a cat standing here attacks {speed}% faster.',
+  'codex.cell.blanket.name': 'Middle column',
+  'codex.cell.blanket.text': 'The {cells} tiles that run down the middle of the board. The top and bottom ones touch the lane, so warriors reach from there too. With the {toy}, a cat standing here deals {damage}% more damage and fills its skill gauge {sp}% faster.',
   'codex.cell.cushion.name': 'Beside the same class',
   'codex.cell.cushion.text': 'A tile with a cat of the same class standing on one of its {sides} sides. With the {toy}, that cat deals {damage}% more damage. A different class gets nothing.',
   'codex.cell.bard.name': 'Around a Bard',

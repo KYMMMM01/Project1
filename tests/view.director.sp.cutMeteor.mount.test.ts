@@ -82,7 +82,7 @@ const castCut = (cutId: number, at: number): SpCastEvent =>
     x: 306,
     y: 138,
     skill: 'cut',
-    data: { cutId, anchorUid: 1, anchorPath: 190, fromPath: 100, toPath: 550, at, fuse: 1.2, marks: [{ uid: 1, x: 0, y: 0 }, { uid: 2, x: 0, y: 0 }, { uid: 3, x: 0, y: 0 }] },
+    data: { cutId, anchorUid: 1, anchorPath: 190, fromPath: 100, toPath: 550, at, fuse: 1.2, marks: [{ uid: 1, x: 0, y: 0 }, { uid: 2, x: 0, y: 0 }, { uid: 3, x: 0, y: 0 }], executed: [] },
   }) as unknown as SpCastEvent;
 
 const castMeteor = (meteorId: number, at: number): SpCastEvent =>
@@ -114,7 +114,7 @@ describe('the samurai\'s and the cosmo cat\'s scenes behind the real dispatcher'
     const r = rig();
     r.events.emit('spCast', castCut(1, 3));
     expect(r.cutScene.live().lines).toHaveLength(3);
-    r.events.emit('cutOpen', { cutId: 1, unit: unit('w_samurai', 2), at: 3, lines: [1, 2, 3].map((uid) => ({ uid, kind: 'cut' as const, to: 0, x: 100, y: 40, toX: 100, toY: 40 })) });
+    r.events.emit('cutOpen', { cutId: 1, unit: unit('w_samurai', 2), at: 3, bursts: 1, lines: [1, 2, 3].map((uid) => ({ uid, kind: 'cut' as const, to: 0, x: 100, y: 40, toX: 100, toY: 40 })) });
     expect(r.cutScene.live().lines.every((l) => l.state === 'open')).toBe(true);
   });
 
@@ -126,7 +126,7 @@ describe('the samurai\'s and the cosmo cat\'s scenes behind the real dispatcher'
     expect(r.staging?.rule.shown).toBe(1);
     expect(r.staging?.rule.lost).toBe(1);
     expect(r.cutScene.live().waiting).toBe(1);
-    expect(() => r.events.emit('cutOpen', { cutId: 2, unit: unit('w_samurai', 2), at: 3, lines: [{ uid: 1, kind: 'cut', to: 0, x: 0, y: 0, toX: 0, toY: 0 }] })).not.toThrow();
+    expect(() => r.events.emit('cutOpen', { cutId: 2, unit: unit('w_samurai', 2), at: 3, bursts: 1, lines: [{ uid: 1, kind: 'cut', to: 0, x: 0, y: 0, toX: 0, toY: 0 }] })).not.toThrow();
     expect(r.cutScene.live().lines.every((l) => l.state === 'wait')).toBe(true);
   });
 

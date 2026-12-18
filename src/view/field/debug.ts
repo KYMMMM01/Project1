@@ -16,6 +16,8 @@ import { scheduleHazard } from '@/game/sim/hazards';
 import { makeUnit, refresh } from '@/game/sim/board';
 import { addFish, addPurr } from '@/game/sim/economy';
 import { gainRelic } from '@/game/sim/flow';
+import { setQuestCount } from '@/game/sim/quests';
+import { CLASS_QUESTS } from '@/game/data/relics';
 import { Sim } from '@/game/sim/sim';
 import { audio } from '@/audio';
 import { warm } from '@/fx';
@@ -92,7 +94,8 @@ function drive(b: BattleApi, sim: Sim, until: () => boolean, clear: boolean): vo
       bot.choose(b);
       if (b.phase === 'choice' && ++stuck > 8) {
         if (b.pending?.kind === 'summon') b.pickSummon(0);
-        else b.pickRelic(0);
+        // The ribbon asks for a class: the first one the run allows.
+        else b.pickRelic(0, { cls: b.ribbonChoices()[0] });
         stuck = 0;
       }
       continue;
@@ -164,6 +167,29 @@ export function installBattleDebug(scene: BattleScene) {
     relic(id: RelicId): void {
       gainRelic(need(), id);
     },
+    /**
+     * Open a toy pick showing exactly `ids` (three cards) as the `source` pick. Taking a card is checked as in play: the start-only toys (bed,
+     * ribbon) need 'start', retirement a 'stage' pick after act 2 or 3 (skip there first).
+     */
+    offer(ids: RelicId[], source: 'stage' | 'start' = 'stage'): void {
+      const s = need();
+      // In the choice phase, as a real pick: a start pick goes back to where it was once taken, a stage pick on to the next wave.
+      if (s.phase === 'prep' || s.phase === 'wave') s.resumePhase = s.phase;
+      s.phase = 'choice';
+      s.pending = { kind: 'relic', options: ids.slice(0, 3), freeRerolls: 0, paidRerollUsed: true, picksLeft: 1, source };
+      s.ev.emit('relicOffer', { options: ids.slice(0, 3), freeRerolls: 0, picksLeft: 1 });
+    },
+    /**
+     * Class quest toy `id` (quest_warrior, quest_ranger, quest_mage, quest_trickster): held from now on, its count set to `count`. At the goal
+     * it completes as in play: the caption, the skill's other form at once, the King at the start of the next tick (use `?sp=1`).
+     */
+    quest(id: RelicId, count: number): void {
+      const s = need();
+      const i = CLASS_QUESTS.findIndex((q) => q.relic === id);
+      if (i < 0) throw new Error(`${id} is not a class quest`);
+      if (!s.relics.includes(id)) gainRelic(s, id);
+      setQuestCount(s, i, count);
+    },
     // ── the cats' skills (use with `?sp=1`; docs/handoff/skills1_view.md, "Debug helpers") ──
     /** Stand cat `id` on `cell` (whatever stood there is replaced) with its skill gauge at `gauge` 0..1 (default: the start value, a half). */
     put(cell: number, id: UnitId, gauge?: number): void {
@@ -200,6 +226,12 @@ export function installBattleDebug(scene: BattleScene) {
     crowd(n = 16, id: EnemyId = 'cucumber', from = 120, gap = 30, hp = 60): void {
       const s = need();
       for (let i = 0; i < n; i++) spawnEnemy(s, id, from + i * gap, s.baseHp() * hp, false);
+    },
+    /** Every `every`-th enemy on the field (the first included) is left at `share` of its maximum health: wounded enemies for a picture of the samurai's executions. */
+    wound(share: number, every = 2): void {
+      need().enemies.forEach((e, i) => {
+        if (i % every === 0) e.hp = e.maxHp * share;
+      });
     },
     /** An elite (`spray`, `firecracker`) with a wall of health at `from` px of road. */
     elite(id: EnemyId = 'spray', from = 200, hp = 400): void {

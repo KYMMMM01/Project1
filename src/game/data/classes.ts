@@ -58,13 +58,15 @@ function pct(v: number): number {
 }
 
 /** Placeholders of `synergy.<class>.<tier>`: the tier's own numbers, in display units. */
-function tierArgs(classId: ClassId, tierNo: 1 | 2 | 3): { a: number; b: number; c: number } {
+function tierArgs(classId: ClassId, tierNo: 1 | 2 | 3, scale: number): { a: number; b: number; c: number } {
   const s = synergyTier(classId, tierNo);
+  // `scale` is what the class's numbers are multiplied by now (`BattleApi.synergyScale`); the multipliers are shown to two decimals.
+  const times = (v: number): number => Math.round((1 + v * scale) * 100) / 100;
   switch (classId) {
-    case 'warrior': return { a: pct(s.damage), b: pct(s.armorIgnore), c: 0 };
-    case 'ranger': return { a: pct(s.crit), b: pct(s.critMult), c: pct(s.damage) };
-    case 'mage': return { a: pct(s.damage), b: 1 + s.statusMult, c: 0 };
-    case 'trickster': return { a: pct(s.speed), b: 1 + s.rewardMult, c: 0 };
+    case 'warrior': return { a: pct(s.damage * scale), b: pct(s.armorIgnore * scale), c: 0 };
+    case 'ranger': return { a: pct(s.crit * scale), b: pct(s.critMult * scale), c: pct(s.damage * scale) };
+    case 'mage': return { a: pct(s.damage * scale), b: times(s.statusMult), c: 0 };
+    case 'trickster': return { a: pct(s.speed * scale), b: times(s.rewardMult), c: 0 };
   }
 }
 
@@ -85,7 +87,7 @@ function build(id: ClassId): ClassDef {
     nameKey: `class.${id}.name`,
     roleKey: `class.${id}.role`,
     specialNameKey: `synergy.${id}.special.name`,
-    tierText: (n) => t(`synergy.${id}.${n}`, tierArgs(id, n)),
+    tierText: (n, scale = 1) => t(`synergy.${id}.${n}`, tierArgs(id, n, scale)),
     specialText: () => t(`synergy.${id}.special`, specialArgs(id)),
   };
 }

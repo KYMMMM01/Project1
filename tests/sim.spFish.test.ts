@@ -217,14 +217,13 @@ describe('the fish status on an elite or a boss', () => {
     expect(arena({ stake: 5 }).rules.specialSlowCap).toBeLessThan(arena({ stake: 0 }).rules.specialSlowCap);
   });
 
-  it('keeps every other factor: the rage, the whirl, the nap blanket and a haste multiply with it', () => {
+  it('keeps every other factor: the rage, the whirl and a haste multiply with it', () => {
     const sim = arena();
     const e = foe(sim, 'boss_cucumber', 100, 1000);
     const control = foe(sim, 'boss_cucumber', 100, 1000);
     for (const x of [e, control]) x.hp = 400;
     sim.whirlUntil = sim.time + 1000;
     sim.whirlSpeed = 0.2;
-    sim.fx.enemySlow = 0.1;
     hasteEnemy(sim, e, 0.1, 100);
     hasteEnemy(sim, control, 0.1, 100);
     transmuteSpecial(sim, e, 4, 8);
@@ -232,7 +231,7 @@ describe('the fish status on an elite or a boss', () => {
     sim.step(TICK);
     const rage = BOSS_SPECS.enrage.maxBonus * (1 - 400 / 1000);
     const haste = Math.max(0.1, 0.2, rage);
-    const expected = e.spec.speed * (1 + haste) * 0.9 * TICK;
+    const expected = e.spec.speed * (1 + haste) * TICK;
     expect(control.travelled - (from[1] as number)).toBeCloseTo(expected, 9);
     expect(e.travelled - (from[0] as number)).toBeCloseTo(expected * 0.25, 9);
   });

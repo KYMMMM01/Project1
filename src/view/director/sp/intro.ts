@@ -113,8 +113,23 @@ export class SpIntro {
   private readonly waiting: Waiting[] = [];
   /** Real time (`game.time`) by which every banner that plays or waits will have played (each for its full length): what a full screen that follows waits for. */
   private chainEnd = 0;
+  /** The skills whose other form (a class quest's) has had its name bubble in this battle. */
+  private readonly formNamed = new Set<SpCastEvent['skill']>();
 
   constructor(private readonly env: SpEnv) {}
+
+  /** The name the bubble or the banner shows: the other form's when the battle gave this kind of cat its class quest's form. */
+  private nameOf(skill: SpCastEvent['skill'], unitId: UnitId): string {
+    if (!this.env.battle.skillForm(unitId)) return t(`sp.${skill}.name`);
+    this.formNamed.add(skill);
+    return t(`sp.${skill}.form.name`);
+  }
+
+  /** A cast that is not the skill's first: the first one in the other form gets the new name over the cat. */
+  formFirst(e: SpCastEvent): void {
+    if (this.formNamed.has(e.skill) || !this.env.battle.skillForm(e.unit.id)) return;
+    this.bubble(e.skill, e.unit.id, e.unit.cell);
+  }
 
   /** The first cast of a skill: its bubble, or its cut-in when it is a rank 5 skill. */
   first(e: SpCastEvent): void {
@@ -149,7 +164,7 @@ export class SpIntro {
   private bubble(skill: SpCastEvent['skill'], unitId: UnitId, cell: number): void {
     while (this.live.length >= MAX_LIVE) this.drop(this.live[0] as Bubble);
     const paper = CLASS_COLOR[unitClass(unitId)];
-    const label = new PaperLabel({ text: t(`sp.${skill}.name`), size: 26, paper, ink: Color.inkDeep, minWidth: 110, maxWidth: 360, torn: 'ends' });
+    const label = new PaperLabel({ text: this.nameOf(skill, unitId), size: 26, paper, ink: Color.inkDeep, minWidth: 110, maxWidth: 360, torn: 'ends' });
     const w = label.uiBox.w;
     const h = label.uiBox.h - 5;
     const tail = new Graphics();
@@ -177,7 +192,7 @@ export class SpIntro {
     stage.direct('sp_cutin', 0.9);
     // and the cat's own cry over it (2026-11-27)
     if (!soundPass.old) stage.direct('cat_battlecry', 0.9, 1, 0, 0.12);
-    const name = t(`sp.${skill}.name`);
+    const name = this.nameOf(skill, unitId);
     stage.fx.awakening(tex(`unit_${unitId}`), name, {
       short: true,
       tag: t('rarity.mythic'),

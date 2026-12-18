@@ -119,6 +119,7 @@ describe('balance bots under the fixed class lines', () => {
           const swapRelic = battle.swapRelic.bind(battle);
           const pickRelic = battle.pickRelic.bind(battle);
           let leftAtPick: number[] = [];
+          let spareAtPick = 0;
           let picked = -1;
           battle.swapRelic = (i) => {
             const fail = swapRelic(i);
@@ -128,15 +129,19 @@ describe('balance bots under the fixed class lines', () => {
           };
           battle.pickRelic = (i) => {
             const p = battle.pending;
-            if (p?.kind === 'relic') leftAtPick = [...(p.swaps ?? [])];
+            if (p?.kind === 'relic') {
+              leftAtPick = [...(p.swaps ?? [])];
+              spareAtPick = p.spare ?? 0;
+            }
             picked = i;
             return pickRelic(i);
           };
           createBot(policy, seed + 7).choose(battle);
           expect(battle.phase).not.toBe('choice');
           expect(battle.relics).toHaveLength(1);
+          // A pick with no toy left to swap in (a King start: three toys) keeps its swaps.
           leftAtPick.forEach((n, i) => {
-            if (i !== picked) expect(n).toBe(0);
+            if (i !== picked && spareAtPick > 0) expect(n).toBe(0);
           });
         }
         if (stake === 0) expect(swapped).toBeGreaterThan(0);

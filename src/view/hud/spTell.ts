@@ -11,10 +11,11 @@ import { spTextsOfUnit, type UnitId } from '@/game';
 /**
  * The ability line `passive` of cat `unit`, and after it (a blank line) the skill block when `on` and the cat has a skill:
  * "스킬 · 방패 밀치기 (12초마다)" and the skill's line. With skills off, or for a cat without a skill, `passive` comes back unchanged.
+ * `form`: the battle gave this kind of cat the other form of its skill (a class quest done, `BattleApi.skillForm`).
  */
-export function withSkillText(unit: UnitId, passive: string, on: boolean): string {
+export function withSkillText(unit: UnitId, passive: string, on: boolean, form = false): string {
   if (!on) return passive;
-  const skill = spTextsOfUnit(unit);
+  const skill = spTextsOfUnit(unit, form);
   return skill ? `${passive}\n\n${skill.bubble}` : passive;
 }
 

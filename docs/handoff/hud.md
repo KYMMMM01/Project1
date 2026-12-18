@@ -455,3 +455,16 @@ REQUESTS: none for the HUD. See `director.md`, `guide.md`, `platform.md`, `meta.
 **Not verified**: the gold dungeon run's payout through the real flow (the debug route has no meta settle; `meta.md`'s unit tests and its still of the card stand), a real phone, the English molt picker at 1600 (at 1280 it is two lines and `hzAudit('popup')` is empty).
 
 REQUESTS: `src/audio`: a sound for the laser's lock (see `field.md`).
+
+## 2026-12-17 toys, stages 1 to 3 (HUD)
+
+Nothing here is committed. What the toy redesign changed on the HUD side (rules are in `sim.md`, the same date):
+
+* **Toy shelf, `TopBar.ts`.** The class quest's toy gets a small progress bar under its icon (`QUEST_BAR_H` 5, the class's own colour from `CLASS_HUE`, mustard once done), redrawn on `enemyDie`, `spCast` and `questDone` and when the shelf is rebuilt. Tapping a toy (the `toy:<id>` bubble) now adds the quest's line under its text ("진행 {n}/{goal}" or "완료!", `hud.toy.quest`, `hud.toy.questDone`) and, for the purebred ribbon, "고른 직업: {name}" (`hud.toy.ribbon`).
+* **`HintBubble.ts`, `info.ts`.** `InfoContent` has a new optional `note`: one line about the run's own state under the text, in leaf green at 28 px, set apart by `NOTE_GAP` 8 px. The roomy bed uses it for "현재 피해량 증가 : +{n}%" (`hud.toy.bed`, from `BattleApi.roomyBedBonus()`).
+* **`popups/RibbonClassPopup.ts` (new).** Taking the purebred ribbon in the toy pick opens this paper sheet before anything is taken: one row per class the run allows (`BattleApi.ribbonChoices()`), each with the class's glyph, name and its third synergy step as it reads at the ribbon's multiplier. A tap answers with the class (the pick then calls `pickRelic(index, { cls })`); Back, the close button and a tap beside the sheet answer null and the offer stays open with nothing taken. `RelicScreen.choosing` blocks a second tap on a card while it is up. Strings `hud.ribbon.title` and `hud.ribbon.sub`.
+* **`RelicScreen.ts`.** A start pick at a stake with no free reroll shows no swap offer in the header (the simulation's swaps are 0 for every card); cards are kept by slot (`cards[i]`) so a swapped card is read by its slot; a pick of the paid reroll is noted for resume (`profile.notePaidReroll`).
+* **`popups/ClassSheet.ts`.** With the ribbon, the class it is tied to reads "(1.5배)" after the kind count and its three steps and ability read at x1.5 (`BattleApi.synergyScale`); every other class reads "시너지가 꺼져 있어요" with its steps and ability dimmed to 45 %. The words are set again only when the scale changes.
+* **Skill text, `hud/spTell.ts`, `SelectionSheet.ts`, `SummonPickPopup.ts`.** `withSkillText(unit, passive, on, form)` reads the other form's text when `BattleApi.skillForm(id)` is true; the selection sheet's bubble and the pick sheet's tooltip pass it.
+* **Hud events.** `questDone` joined the events the HUD listens for (`hud/index.ts`).
+* **Not verified here:** the new texts at 360 x 800 and in English, the ribbon sheet on a real phone, the quest bar's look at 2x to 4x. Run `npm run font` after the text changes.

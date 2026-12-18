@@ -8,6 +8,7 @@ import { Container } from 'pixi.js';
 vi.mock('@/view/director/sp/intro', () => ({
   SpIntro: class {
     first = vi.fn();
+    formFirst = vi.fn();
     update = vi.fn();
     clear = vi.fn();
     destroy = vi.fn();
@@ -27,7 +28,7 @@ function rig() {
   const events = new Emitter<BattleEvents>();
   const on = vi.spyOn(events, 'on');
   const layers = { fxBack: new Container(), fxFront: new Container(), numbers: new Container(), units: new Container(), enemies: new Container(), overlay: new Container() };
-  const battle = { spOn: true, time: 0, enemies: [], units: [], events };
+  const battle = { spOn: true, time: 0, enemies: [], units: [], events, skillForm: () => false };
   const frames: Array<(dt: number) => void> = [];
   const fx = { ps: { burst: vi.fn() }, shockwave: vi.fn(), dustPuff: vi.fn() };
   const stage = { now: 0, detail: 1, reduced: false, play: vi.fn(), later: vi.fn(), shake: vi.fn(), fx, panOf: () => 0, stagger: () => 0, rules: { skill: {}, skillTick: {}, big: {}, strike: {}, zone: {} }, ctx: { battle, layers, unitView: () => null, speed: 1 }, addFrame: (fn: (dt: number) => void) => frames.push(fn), onDestroy: (fn: () => void) => disposers.push(fn) } as unknown as Stage;
@@ -68,11 +69,11 @@ describe('the registry of scenes and the lazy dispatcher', () => {
     const r = rig();
     const staging = mountSp(r.stage, r.bus);
     const before = r.on.mock.calls.length;
-    const cut = { unit: { uid: 1, id: 'w_samurai', cell: 2 }, first: true, x: 0, y: 0, skill: 'cut', data: { cutId: 1, at: 0, fuse: 1.2, fromPath: 0, toPath: 450, marks: [] } };
+    const cut = { unit: { uid: 1, id: 'w_samurai', cell: 2 }, first: true, x: 0, y: 0, skill: 'cut', data: { cutId: 1, at: 0, fuse: 1.2, fromPath: 0, toPath: 450, marks: [], executed: [] } };
     r.events.emit('spCast', cut as never);
-    // Exactly the samurai's scene, with its one listener (cutOpen) and its layer on the front; the other eleven are not there.
+    // Exactly the samurai's scene, with its two listeners (cutOpen, cutBurst) and its layer on the front; the other eleven are not there.
     expect(Object.keys(staging?.scenes ?? {})).toEqual(['cut']);
-    expect(r.on.mock.calls.length - before).toBe(1);
+    expect(r.on.mock.calls.length - before).toBe(2);
     expect(r.layers.fxFront.children.length).toBeGreaterThan(0);
     const hook = (window as unknown as { __dbg: { spStage: { stats(): { made: number } } } }).__dbg.spStage;
     expect(hook.stats().made).toBe(1);
@@ -82,7 +83,7 @@ describe('the registry of scenes and the lazy dispatcher', () => {
     r.stage.now = 5;
     r.events.emit('spCast', { ...cut, first: false, data: { ...cut.data, cutId: 2 } } as never);
     expect(staging?.scenes.cut).toBe(scene);
-    expect(r.on.mock.calls.length - before).toBe(1);
+    expect(r.on.mock.calls.length - before).toBe(2);
     expect(r.layers.fxFront.children.length).toBe(nodes);
     // A victory has something to clear now, and clears it without a word.
     r.events.emit('victory', {} as never);

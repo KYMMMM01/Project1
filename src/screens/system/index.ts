@@ -9,7 +9,8 @@ import { AutoPopups, markOffered } from './autoPopups';
 import { CalendarPopup } from './calendarPopup';
 import { askCloudChoice } from './cloudChoice';
 import { stopConfetti } from './kit/confetti';
-import { loadRoutinePrefs, markProfileSeen } from './prefs';
+import { loadRoutinePrefs, markProfileSeen, setQuality } from './prefs';
+import { isQuality } from './settingsModel';
 import { closeProfile, openProfile } from './profileScreen';
 import { closeSettingsScreen, openSettingsScreen, scrollSettingsTo } from './settingsScreen';
 import './strings';
@@ -62,6 +63,14 @@ export function installSystemScreens(shell: Shell): void {
     openCalendar: () => services.openCalendar(),
     popups,
     scrollSettingsTo,
+    /** QA: pin the effects quality as the settings screen does (saved, so it outlives a reload). Headless Edge draws so slowly that
+     *  'auto' drops to 'low' within seconds; `tools/edge` pins 'mid', where a phone starts. Answers false for a word that is no quality. */
+    setQuality: async (q: unknown): Promise<boolean> => {
+      if (!isQuality(q)) return false;
+      await loadRoutinePrefs();
+      setQuality(q);
+      return true;
+    },
     /**
      * QA: count every announcement as made (levels, unlocks, today's attendance, welcome back, gem pass) and every guidebook topic as
      * read (no first-encounter card; a sandbox battle keeps its own record, made new with each battle, so call it again once that

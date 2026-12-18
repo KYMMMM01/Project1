@@ -183,6 +183,21 @@ describe('runs', () => {
     expect((await profile.prepareRun({ mode: 'chapter', chapter: 2 })).ok).toBe(true);
   });
 
+  it('keeps a bought toy reroll with the run in progress, so a resume does not charge it again', async () => {
+    const rig = await createTestProfile();
+    const { profile } = rig;
+    await profile.notePaidReroll();
+    expect(profile.pendingRun).toBeNull();
+    await playRun(rig);
+    expect((await profile.prepareRun({ mode: 'chapter', chapter: 1 })).ok).toBe(true);
+    expect(profile.pendingRun?.paidReroll).toBeUndefined();
+    await profile.notePaidReroll();
+    expect(profile.pendingRun?.paidReroll).toBe(true);
+    await profile.discardPendingRun();
+    expect((await profile.prepareRun({ mode: 'chapter', chapter: 1 })).ok).toBe(true);
+    expect(profile.pendingRun?.paidReroll).toBeUndefined();
+  });
+
   it('a run quit from the pause menu before any wave was cleared does not count and pays nothing', async () => {
     const rig = await createTestProfile();
     const { profile } = rig;

@@ -176,6 +176,8 @@ export interface PendingRun {
   startedAt: number;
   /** An endless run's ranking ticket (MetaDeps.runTicket), kept with the run so a run resumed after the app closed still reaches the rankings. */
   ticket?: string;
+  /** The paid toy reroll was bought (Profile.notePaidReroll): a resume after the app died gives it back if the save is older (BattleInit.prepaidReroll). */
+  paidReroll?: true;
 }
 
 /** What a finished run paid, kept until the next run so the result screen can show and double it. */

@@ -22,6 +22,12 @@ export const STARE_W = 52;
 export const STARE_H = 44;
 export const BLOCK_SIZE = 96;
 export const CRACK_SIZE = 128;
+/** The ice sheet laid under a frozen enemy's feet: its picture's size (drawn flat, about 1.6 wide to 1 high). */
+export const SHEET_W = 128;
+export const SHEET_H = 80;
+/** The fridge of the form's last beat: the picture's bottom edge is its feet, its middle column the fridge's. */
+export const FRIDGE_W = 64;
+export const FRIDGE_H = 72;
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -271,6 +277,133 @@ function paintCrack(ctx: Ctx): void {
   ctx.fill();
 }
 
+/**
+ * The ice that spreads under a frozen enemy's feet: a flat, uneven blob (no neat ellipse) of light blue ice inside the art's thick ink, a paler
+ * lit patch toward the top left, a deeper edge along the bottom, a few white highlight streaks and a hairline crack.
+ */
+function paintSheet(ctx: Ctx): void {
+  const cx = SHEET_W / 2;
+  const cy = SHEET_H / 2;
+  // The blob's twelve points (share of the half width and height): lumpy, a bay on one side, a bulge on the other.
+  const bumps = [1, 0.82, 0.95, 0.78, 0.9, 1, 0.84, 0.96, 0.74, 0.92, 1, 0.86] as const;
+  const pts = bumps.map((b, i) => {
+    const a = (i / bumps.length) * TAU;
+    return [cx + Math.cos(a) * (SHEET_W / 2 - 6) * b, cy + Math.sin(a) * (SHEET_H / 2 - 5) * b] as const;
+  });
+  const mid = (i: number): readonly [number, number] => {
+    const a = pts[i % pts.length] as readonly [number, number];
+    const b = pts[(i + 1) % pts.length] as readonly [number, number];
+    return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  };
+  const blob = (): void => {
+    ctx.beginPath();
+    const m0 = mid(pts.length - 1);
+    ctx.moveTo(m0[0], m0[1]);
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i] as readonly [number, number];
+      const m = mid(i);
+      ctx.quadraticCurveTo(p[0], p[1], m[0], m[1]);
+    }
+    ctx.closePath();
+  };
+  blob();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = css(INK);
+  ctx.stroke();
+  ctx.fillStyle = css(lighten(Hue.ice, 0.5));
+  ctx.fill();
+  ctx.save();
+  blob();
+  ctx.clip();
+  // Deeper ice along the bottom edge, a paler lit patch up left.
+  ctx.fillStyle = css(ICE_DEEP, 0.5);
+  ctx.fillRect(0, SHEET_H * 0.66, SHEET_W, SHEET_H);
+  ctx.beginPath();
+  ctx.ellipse(cx - 10, cy - 8, SHEET_W * 0.3, SHEET_H * 0.24, -0.1, 0, TAU);
+  ctx.fillStyle = css(WHITE, 0.5);
+  ctx.fill();
+  ctx.restore();
+  line(ctx, [[30, 28], [44, 22]], 4.4, WHITE, 0.95);
+  line(ctx, [[78, 20], [92, 26]], 3.4, WHITE, 0.9);
+  line(ctx, [[96, 46], [106, 42]], 3, WHITE, 0.85);
+  line(ctx, [[46, 52], [58, 48], [66, 56]], 2, INK, 0.4);
+}
+
+/** A rounded rectangle path (the 2D context's own `roundRect` is not in every canvas the tests stub). */
+function roundBox(ctx: Ctx, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+/**
+ * The fridge that falls on the third beat: a chunky pale mint box with rounded corners, a freezer door above a fridge door (one ink seam), a
+ * stubby handle on each, a heart-like magnet, frost heaped on top and two little feet. It never opens: it falls like a meteor and lands shut.
+ */
+function paintFridge(ctx: Ctx): void {
+  const L = 12;
+  const R = 52;
+  const T = 8;
+  const B = 64;
+  const SEAM = 28;
+  const MINT = mixColor(lighten(Hue.ice, 0.5), Color.teal, 0.14);
+  const handle = (y: number, h: number): void => {
+    roundBox(ctx, R - 9, y, 4.5, h, 2);
+    ctx.fillStyle = css(WHITE);
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = css(INK);
+    ctx.stroke();
+  };
+  for (const x of [17, 41]) {
+    roundBox(ctx, x, B - 2, 7, 6, 2);
+    ctx.fillStyle = css(INK);
+    ctx.fill();
+  }
+  roundBox(ctx, L, T, R - L, B - T, 8);
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = css(INK);
+  ctx.stroke();
+  ctx.fillStyle = css(MINT);
+  ctx.fill();
+  line(ctx, [[L + 5, SEAM + 6], [L + 5, B - 12]], 3, WHITE, 0.85);
+  ctx.beginPath();
+  ctx.arc(30, 47, 4.2, 0, TAU);
+  ctx.fillStyle = css(PINK);
+  ctx.fill();
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = css(INK, 0.9);
+  ctx.stroke();
+  handle(SEAM + 8, 15);
+  line(ctx, [[L, SEAM], [R, SEAM]], 3.4, INK);
+  line(ctx, [[L + 5, T + 5], [L + 5, SEAM - 6]], 3, WHITE, 0.85);
+  handle(SEAM - 14, 9);
+  // The frost heaped on top: uneven bumps.
+  ctx.beginPath();
+  ctx.moveTo(L - 1, T + 4);
+  ctx.quadraticCurveTo(L + 3, T - 7, L + 11, T - 2);
+  ctx.quadraticCurveTo(L + 16, T - 11, L + 24, T - 3);
+  ctx.quadraticCurveTo(L + 31, T - 8, R - 3, T - 1);
+  ctx.quadraticCurveTo(R + 1, T + 1, R + 1, T + 5);
+  ctx.quadraticCurveTo(R - 10, T + 8, R - 14, T + 11);
+  ctx.quadraticCurveTo(R - 18, T + 6, L + 20, T + 6);
+  ctx.quadraticCurveTo(L + 12, T + 12, L + 8, T + 7);
+  ctx.closePath();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = css(INK, 0.9);
+  ctx.stroke();
+  ctx.fillStyle = css(WHITE);
+  ctx.fill();
+}
+
 export interface KnockArt {
   glass: Texture;
   paw: Texture;
@@ -278,6 +411,8 @@ export interface KnockArt {
   block: Texture;
   frost: Texture;
   crack: Texture;
+  sheet: Texture;
+  fridge: Texture;
 }
 
 let art: KnockArt | null = null;
@@ -292,6 +427,8 @@ export function knockArt(): KnockArt {
     block: make(BLOCK_SIZE, BLOCK_SIZE, 'sp_knock_block', paintBlock),
     frost: make(BLOCK_SIZE, BLOCK_SIZE, 'sp_knock_frost', paintFrost),
     crack: make(CRACK_SIZE, CRACK_SIZE, 'sp_knock_crack', paintCrack),
+    sheet: make(SHEET_W, SHEET_H, 'sp_knock_sheet', paintSheet),
+    fridge: make(FRIDGE_W, FRIDGE_H, 'sp_knock_fridge', paintFridge),
   };
   return art;
 }

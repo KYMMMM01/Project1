@@ -159,6 +159,8 @@ export const KO: Record<string, string> = {
   'codex.cell.tower.text': '맨 윗줄 {cells}칸이에요. {toy} 장난감이 있으면 여기 선 고양이의 사거리가 {range}%, 피해가 {damage}% 늘어요.',
   'codex.cell.perch.name': '바깥 줄 칸',
   'codex.cell.perch.text': '판 바깥을 한 바퀴 두르는 {cells}칸이에요. 길과 맞닿아 있어요. {toy} 장난감이 있으면 여기 선 고양이의 공격이 {speed}% 빨라져요.',
+  'codex.cell.blanket.name': '가운데 세로줄',
+  'codex.cell.blanket.text': '판 한가운데를 위아래로 지나는 {cells}칸이에요. 맨 위와 맨 아래 칸은 길과 맞닿아 있어 전사도 닿아요. {toy} 장난감이 있으면 여기 선 고양이의 피해가 {damage}% 늘고 스킬 게이지가 {sp}% 빨리 차요.',
   'codex.cell.cushion.name': '같은 직업 옆 칸',
   'codex.cell.cushion.text': '위, 아래, 양옆 {sides}칸 중 하나에 같은 직업의 고양이가 서 있는 칸이에요. {toy} 장난감이 있으면 그 고양이의 피해가 {damage}% 늘어요. 직업이 다르면 늘지 않아요.',
   'codex.cell.bard.name': '악사냥 둘레 칸',

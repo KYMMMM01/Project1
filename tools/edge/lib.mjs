@@ -49,9 +49,11 @@ export async function serveDist(dir, port = 5177) {
 /**
  * Open the game at `query` and wait until the boot is done (the meta cheats and the system hooks are installed) and `ready`, an
  * expression evaluated in the page, is true. `base` is the server (the dev server by default); ?debug=1 is added when missing.
+ * `quality` pins the effects quality ('mid' by default, where a phone starts; 'high', 'low', or 'auto' to give it back to the frame-time
+ * governor, which drops a headless page to 'low' within seconds). It is saved in the profile folder like the settings screen's choice.
  * The sound board and the diagnostics page (?scene=sounds, ?scene=diag) start no game and have no hooks: open those with launch.
  */
-export async function openGame(query, { base = `http://127.0.0.1:${process.env.GAME_PORT ?? 5173}`, ready = 'true', width = 450, height = 900, port = 9351 } = {}) {
+export async function openGame(query, { base = `http://127.0.0.1:${process.env.GAME_PORT ?? 5173}`, ready = 'true', width = 450, height = 900, port = 9351, quality = 'mid' } = {}) {
   const b = await launch({ port, userDir: path.join(OUT, 'profile-' + port), width, height });
   try {
     const q = /[?&]debug\b/.test(query) ? query : query + (query.includes('?') ? '&' : '?') + 'debug=1';
@@ -66,6 +68,7 @@ export async function openGame(query, { base = `http://127.0.0.1:${process.env.G
       up = await b.eval(booted).catch(() => false);
     }
     if (!up) throw new Error(`the game at ${q} did not boot in 40 s (no window.__dbg hooks, or ready never true: ${ready})`);
+    if (quality && (await b.eval(`window.__dbg.routine?.setQuality ? window.__dbg.routine.setQuality(${JSON.stringify(quality)}) : true`)) === false) throw new Error(`no such quality: ${quality}`);
     await b.sleep(1500);
     return b;
   } catch (e) {

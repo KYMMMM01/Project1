@@ -162,7 +162,8 @@ class Layer {
 
 /**
  * Draw one particle into a 4 x 4 target now: the particle shader is linked (25 to 70 ms on a phone, the largest single first-use
- * cost of a battle) and the effect sheet goes to the graphics card, in a calm frame instead of at the first hit of the first wave.
+ * cost of a battle) and the effect sheet goes to the graphics card, in the frame that builds the battle scene (`BattleWarmup`, under the
+ * transition's cover) instead of at the first hit of the first wave.
  */
 export function warmParticles(): void {
   const { renderer } = game.app;

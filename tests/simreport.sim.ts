@@ -13,11 +13,15 @@
  * ended the runs, the share reaching the weekly tiers, the minutes a run takes and the board against the wave (see tests/simEndlessKit.ts).
  * SIM_ENDLESS_MAXWAVE=120 is the wave at which a living board counts as having survived; SIM_ENDLESS_REACH=24,30,40,50,60,80,100 the waves it counts;
  * SIM_ENDLESS_DUMP=<file> appends one JSON line per run (waves cleared, how it ended, and per wave: start second, firepower, need, peak enemies).
+ * The `retire` section (only when asked for with SIM_ONLY=retire) measures the toy retirement in fish: per bot and stake of chapter 1 it plays the
+ * baseline (no retirement in the pool), retirement taken at the stage pick after act 2 / 3 (SIM_RET_ACTS; act 4 was measured too, 2026-12-17, before it left the pool), and the same acts with no toy and
+ * +F fish instead (SIM_RET_FISH=0,300,600,1000,1500,2500), then reads the fish worth of the toys given up and of retirement off the fish curve.
+ * SIM_RET_BOTS=merge,synergy and SIM_RET_STAKES=0,3 pick the cells; run it with SIM_START_PICK=1. See `RunOptions.giveUp`.
  * SIM_SP=0|1 plays every run without / with the cats' skills (`BattleInit.sp`), the same seeds either way, so two reports compare. Without it
  * the report plays the game the players have: the app's `SKILLS_ON` (off until all twelve skills are in). Every table title ends with `[skills on]` or `[skills off]`.
  */
 import { describe, it } from 'vitest';
-import { CLASS_IDS, RELIC_IDS, UNIT_IDS, type CurrencyReason, type RelicId } from '@/game/api';
+import { CLASS_IDS, RELIC_IDS, UNIT_IDS, type ClassId, type CurrencyReason, type RelicId } from '@/game/api';
 import { RECOMMENDED_LEVEL, hpIndex } from '@/game/data/balance';
 import type { BotPolicy } from '@/game/sim/bots';
 import { createBattle } from '@/game/sim/create';
@@ -210,25 +214,80 @@ describe('balance report', () => {
       }),
     );
     const ids = TOY_ONLY.length > 0 ? RELIC_IDS.filter((id) => TOY_ONLY.includes(id)) : RELIC_IDS;
+    // The purebred ribbon does nothing without its class, so it is measured once per class (`purebred_ribbon:mage`).
+    const toys = ids.flatMap((id): { id: RelicId; cls?: ClassId; label: string }[] => (id === 'purebred_ribbon' ? CLASS_IDS.map((cls) => ({ id, cls, label: `${id}:${cls}` })) : [{ id, label: id }]));
     const rows: (string | number)[][] = [];
-    for (const id of ids) {
+    for (const { id, cls, label } of toys) {
       const wave = toyWave(id);
-      const deltas = cells.map((c, i) => pairedDelta(base[i] as BatchSummary, batch(RUNS, c.policy, make(c.chapter), { toy: { id, wave } })));
+      const deltas = cells.map((c, i) => pairedDelta(base[i] as BatchSummary, batch(RUNS, c.policy, make(c.chapter), { toy: { id, wave, cls } })));
       const mean = (pick: (d: PairedDelta) => number): number => deltas.reduce((a, d) => a + pick(d), 0) / deltas.length;
       const se = (pick: (d: PairedDelta) => number): number => Math.sqrt(deltas.reduce((a, d) => a + pick(d) ** 2, 0)) / deltas.length;
       rows.push([
-        id, RELIC_RARITY[id], wave,
+        label, RELIC_RARITY[id], wave,
         ...deltas.flatMap((d) => [signed(d.win), signed(d.wave, 2)]),
         signed(mean((d) => d.win)), se((d) => d.winSe).toFixed(1), signed(mean((d) => d.wave), 2), se((d) => d.waveSe).toFixed(2),
         signed(mean((d) => d.purr)), signed(mean((d) => d.awakenings), 2),
       ]);
-      process.stderr.write(`toy ${id} done\n`);
+      process.stderr.write(`toy ${label} done\n`);
     }
     printTable(
       'Toys: change against the base state when handed out before the wave "from" (win in points, wave in waves; per cell, then the mean of the four cells with its standard error)',
       ['toy', 'rank', 'from', ...cells.flatMap((c) => [`${c.label} win`, `${c.label} wave`]), 'win', 'se', 'wave', 'se', 'purr', 'awaken'],
       rows,
     );
+  });
+
+  it('retire: what retirement is worth in fish, against the toys it gives up', () => {
+    if (ONLY !== 'retire') return;
+    const bots = (process.env.SIM_RET_BOTS ?? 'merge,synergy').split(',').filter(Boolean) as BotPolicy[];
+    const stakes = list('SIM_RET_STAKES', '0,3');
+    const acts = list('SIM_RET_ACTS', '2,3');
+    const fishes = list('SIM_RET_FISH', '0,300,600,1000,1500,2500');
+    const level = RECOMMENDED_LEVEL[0] as number;
+    // Retirement is out of the pool in every cell, so the bots never take it themselves and every cell draws the same offers up to the act.
+    const make = (stake: number) => (seed: number) => {
+      const init = loadoutInit(seed, 1, stake, level);
+      init.loadout.relicPool = init.loadout.relicPool.filter((id) => id !== 'retirement');
+      return init;
+    };
+    /** Win rate at which the fish curve (F ascending) crosses `target`, linear between points; `<0` / `>max` when it never does. */
+    const fishAt = (curve: { f: number; win: number }[], target: number): string => {
+      for (let i = 0; i < curve.length - 1; i++) {
+        const a = curve[i] as { f: number; win: number };
+        const b = curve[i + 1] as { f: number; win: number };
+        if (target >= a.win && target <= b.win && b.win > a.win) return (a.f + ((target - a.win) / (b.win - a.win)) * (b.f - a.f)).toFixed(0);
+      }
+      const first = curve[0] as { f: number; win: number };
+      return target < first.win ? `<${first.f}` : `>${(curve[curve.length - 1] as { f: number }).f}`;
+    };
+    for (const policy of bots) {
+      for (const stake of stakes) {
+        const base = batch(RUNS, policy, make(stake));
+        const rows: (string | number)[][] = [['baseline', pct(base.winRate), '', base.meanWave.toFixed(2), '']];
+        const line = (label: string, b: BatchSummary, face: string): (string | number)[] => {
+          const d = pairedDelta(base, b);
+          return [label, pct(b.winRate), `${signed(d.win)} (${d.winSe.toFixed(1)})`, b.meanWave.toFixed(2), face];
+        };
+        const verdicts: (string | number)[][] = [];
+        for (const act of acts) {
+          const ret = batch(RUNS, policy, make(stake), { giveUp: { act } });
+          const given = ret.results.filter((r) => r.giveUp);
+          const mean = (pick: (g: NonNullable<(typeof given)[number]['giveUp']>) => number): number => given.reduce((a, r) => a + pick(r.giveUp as never), 0) / (given.length || 1);
+          const face = `${mean((g) => g.faceAll).toFixed(0)} all / ${mean((g) => g.faceFielded).toFixed(0)} fielded, ${mean((g) => g.fielded).toFixed(2)} of 4 classes, ${given.length} reached`;
+          rows.push(line(`retire act ${act}`, ret, face));
+          const curve = fishes.map((f) => ({ f, b: batch(RUNS, policy, make(stake), { giveUp: { act, fish: f } }) }));
+          for (const c of curve) rows.push(line(`act ${act}: no toys, +${c.f} fish`, c.b, ''));
+          const points = curve.map((c) => ({ f: c.f, win: c.b.winRate }));
+          verdicts.push([`act ${act}`, fishAt(points, base.winRate), fishAt(points, ret.winRate)]);
+          process.stderr.write(`retire ${policy} s${stake} act ${act} done\n`);
+        }
+        printTable(
+          `Retirement, ${policy} bot, chapter 1 L${level} stake ${stake}, ${RUNS} runs per row (same seeds; delta in points vs baseline with the paired standard error; face = fish the two levels cost at the levels held)`,
+          ['row', 'win', 'delta (se)', 'wave', 'face value'], rows,
+        );
+        printTable(`Retirement in fish, ${policy} bot, stake ${stake}: fish that make the no-toy curve equal the baseline (the toys given up) and the retirement run`, ['from', 'toys given up', 'retirement'], verdicts);
+      }
+    }
   });
 
   it('endless mode: the wave the bots reach and what ends the run', () => {

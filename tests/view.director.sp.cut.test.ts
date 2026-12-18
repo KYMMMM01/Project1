@@ -21,7 +21,7 @@ import { Emitter } from '@/core/events';
 import { setFxSettings } from '@/fx/settings';
 import type { BattleApi, BattleEvents, EnemyId, EnemyState, SpCutData, UnitState } from '@/game/api';
 import { PATH_LENGTH, cellCenterX, cellCenterY, pathPoint } from '@/game/geometry';
-import { BLINK_KEEP, GASH_KEY, LINES_LIVE, LINE_KEY, ORPHAN_REAL, TILT, afterimageTexture, makeCut, resetAfterimage } from '@/view/director/sp/cut';
+import { BLINK_KEEP, GASH_KEY, LINES_LIVE, LINE_KEY, ORPHAN_REAL, SCRAP_LAYER, TILT, afterimageTexture, makeCut, resetAfterimage } from '@/view/director/sp/cut';
 import { tex } from '@/core/assets';
 import type { SpEnv } from '@/view/director/sp/types';
 import type { Stage } from '@/view/director/stage';
@@ -31,6 +31,7 @@ type Live = {
   dashes: Array<{ seq: number; phase: string; k: number; x: number; y: number }>;
   lines: Array<{ uid: number; state: string; shown: boolean; orphan: boolean; casts: number[]; x: number; y: number }>;
   hops: number;
+  scraps: number;
   waiting: number;
 };
 
@@ -114,7 +115,7 @@ function cut(s: Scene, cutId: number, uids: number[], over: Partial<SpCutData> =
     const e = s.battle.enemies.find((x) => x.uid === uid) as EnemyState;
     return { uid, x: e.x, y: e.y };
   });
-  const data: SpCutData = { cutId, anchorUid: uids[0] ?? 0, anchorPath: 325, fromPath: FROM, toPath: TO, at: s.battle.time, fuse: 1.2, marks, ...over };
+  const data: SpCutData = { cutId, anchorUid: uids[0] ?? 0, anchorPath: 325, fromPath: FROM, toPath: TO, at: s.battle.time, fuse: 1.2, marks, form: false, bursts: 1, executed: [], ...over };
   return { unit: unit(), first: false, x: cellCenterX(2), y: cellCenterY(2), skill: 'cut', data } as unknown as Cast;
 }
 
@@ -123,7 +124,7 @@ const layerOf = (s: Scene): Container => s.front.children[0] as Container;
 const roots = (s: Scene): Container[] => layerOf(s).children.filter((c) => c instanceof Container && c.rotation === TILT) as Container[];
 
 const open = (s: Scene, cutId: number, lines: BattleEvents['cutOpen']['lines'], at = 3): void =>
-  s.battle.events.emit('cutOpen', { cutId, unit: unit(), at, lines });
+  s.battle.events.emit('cutOpen', { cutId, unit: unit(), at, bursts: 1, lines });
 const line = (uid: number, x: number, y: number, kind: 'cut' | 'moved' | 'lost' = 'cut', to = 0, toX = x, toY = y): BattleEvents['cutOpen']['lines'][number] =>
   ({ uid, kind, to, x, y, toX, toY });
 
@@ -465,7 +466,11 @@ describe('the samurai\'s cut: the lines open', () => {
     marked(s, 5);
     s.scene.clear();
     for (const c of s.front.children) {
-      for (const k of (c as Container).children ?? []) expect(k.visible).toBe(false);
+      for (const k of (c as Container).children ?? []) {
+        // The scraps' own container stays; every scrap in it is hidden.
+        if (k.label === SCRAP_LAYER) for (const g of (k as Container).children) expect(g.visible).toBe(false);
+        else expect(k.visible).toBe(false);
+      }
     }
     expect(s.live()).toMatchObject({ dashes: [], lines: [], hops: 0 });
     s.enemy(20, 200);
@@ -490,6 +495,230 @@ describe('the samurai\'s cut: the lines open', () => {
     open(s, 1, uids.map((u) => line(u, e.x, e.y)));
     expect(s.fx.shockwave).not.toHaveBeenCalled();
     expect(s.live().lines.filter((l) => l.state === 'open')).toHaveLength(2);
+  });
+});
+
+describe('the samurai\'s cut: Already Cut. For Real! executions', () => {
+  beforeEach(() => {
+    const ctx = new Proxy({}, { get: () => () => undefined, set: () => true });
+    vi.stubGlobal('document', { createElement: () => ({ width: 0, height: 0, style: {}, getContext: () => ctx }) });
+    setFxSettings({ tier: 'mid', reducedMotion: false });
+    resetAfterimage();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Two executed enemies (already gone from the list) on the stretch, one marked enemy still alive. */
+  const executed = (path: number, uid: number, x: number): SpCutData['executed'][number] => ({ uid, id: 'cucumber', x, y: 200, path });
+  const cast = (s: Scene, ex: SpCutData['executed']): void => {
+    s.enemy(1, 200);
+    s.scene.cast(cut(s, 1, [1], { form: true, executed: ex }));
+  };
+
+  it('opens a cut where each executed enemy stood once the afterimage is across, with a streak and sparks, and never shows a waiting line on it', () => {
+    const s = build(2);
+    cast(s, [executed(FROM + 100, 41, 300), executed(FROM + 300, 42, 400)]);
+    // Right at the cast the dash has not got anywhere: only the live enemy's line is waiting; no cut is open yet.
+    expect(s.live().lines.filter((l) => l.state === 'open')).toHaveLength(0);
+    expect(s.live().lines.filter((l) => l.uid === 41 || l.uid === 42).every((l) => l.state === 'wait' && !l.shown)).toBe(true);
+    s.fx.ps.burst.mockClear();
+    for (let i = 0; i < 40; i++) s.tick(1 / 60);
+    const open = s.live().lines.filter((l) => l.state === 'open' || l.uid === 41 || l.uid === 42);
+    expect(open.filter((l) => l.uid === 41 || l.uid === 42).length).toBeGreaterThan(0);
+    expect(s.fx.ps.burst).toHaveBeenCalled();
+    // Everything is given back after the fade (the live line of the other enemy stays: its fuse is not over).
+    for (let i = 0; i < 80; i++) s.tick(1 / 60);
+    expect(s.live().lines.filter((l) => l.uid === 41 || l.uid === 42)).toHaveLength(0);
+    expect(s.live().hops).toBe(0);
+  });
+
+  it('draws the executed streaks uneven (different thickness) and waits for no cut when every line was executed', () => {
+    const s = build(2);
+    s.scene.cast(cut(s, 1, [], { form: true, executed: [executed(FROM + 60, 41, 300), executed(FROM + 120, 42, 400), executed(FROM + 180, 43, 500)] }));
+    for (let i = 0; i < 40; i++) s.tick(1 / 60);
+    expect(s.live().waiting).toBe(0);
+    const streaks = layerOf(s).children.filter((c) => c instanceof Sprite && c.texture === Texture.WHITE) as Sprite[];
+    expect(streaks.length).toBeGreaterThan(0);
+  });
+
+  it('bursts the wounds again: each cutBurst re-flares the gash wider, with a streak and flecks, and the cast is closed after the last burst', () => {
+    const s = build(2);
+    s.enemy(1, 200);
+    s.enemy(2, 260);
+    s.scene.cast(cut(s, 1, [1, 2], { form: true, bursts: 3 }));
+    for (let i = 0; i < 90; i++) s.tick(1 / 60);
+    s.battle.events.emit('cutOpen', { cutId: 1, unit: unit(), at: 3, bursts: 3, lines: [line(1, 200, 100), line(2, 260, 100)] });
+    s.tick(1 / 60);
+    expect(s.live().waiting).toBe(1);
+    s.battle.events.emit('cutBurst', { cutId: 1, unit: unit(), burst: 2, bursts: 3, hits: [{ uid: 1, x: 200, y: 100 }, { uid: 2, x: 260, y: 100 }] });
+    expect(s.live().waiting).toBe(1);
+    for (let i = 0; i < 12; i++) s.tick(1 / 60);
+    expect(s.live().lines.filter((l) => l.state === 'open').length).toBeGreaterThan(0);
+    expect(s.live().hops).toBeGreaterThan(0);
+    s.battle.events.emit('cutBurst', { cutId: 1, unit: unit(), burst: 3, bursts: 3, hits: [{ uid: 1, x: 200, y: 100 }] });
+    expect(s.live().waiting).toBe(0);
+    // A burst of a cast that was never shown does nothing.
+    expect(() => s.battle.events.emit('cutBurst', { cutId: 9, unit: unit(), burst: 2, bursts: 3, hits: [{ uid: 1, x: 200, y: 100 }] })).not.toThrow();
+    for (let i = 0; i < 60; i++) s.tick(1 / 60);
+    expect(s.live().lines).toHaveLength(0);
+  });
+
+  /** The white sparks the form's wounds spit, by the emit defs the scene hands the particle system (the paper scraps are the scene's own sprites, see `scraps`). */
+  const sparksOf = (s: Scene): number[] => {
+    const out: number[] = [];
+    for (const c of s.fx.ps.burst.mock.calls) {
+      const def = c[0] as { tex: string; colors: number[]; count: number };
+      if (def.colors.length === 1 && def.colors[0] === 0xffffff) out.push(Math.round(def.count * ((c[3] as { count?: number } | undefined)?.count ?? 1) * 100) / 100);
+    }
+    return out;
+  };
+  /** The scene's scrap sprites that are showing (the picture the scene painted for them is labelled `sp_cut_scrap`). */
+  const scrapSprites = (s: Scene): Sprite[] =>
+    (layerOf(s).getChildByLabel(SCRAP_LAYER) as Container).children.filter((c): c is Sprite => c instanceof Sprite && c.visible && c.texture.label === 'sp_cut_scrap');
+
+  it('sprays white streaks and paper scraps out of every burst (the opening one too), more and faster on the last, flung clear of the gash in clumps and not a ring', () => {
+    const s = build(2);
+    s.enemy(1, 200);
+    s.enemy(2, 260);
+    s.scene.cast(cut(s, 1, [1, 2], { form: true, bursts: 3 }));
+    for (let i = 0; i < 90; i++) s.tick(1 / 60);
+    s.fx.ps.burst.mockClear();
+    expect(s.live().scraps).toBe(0);
+    s.battle.events.emit('cutOpen', { cutId: 1, unit: unit(), at: 3, bursts: 3, lines: [line(1, 200, 100), line(2, 260, 100)] });
+    // The opening burst: 2 enemies, each 3 paper scraps and 4 white streaks.
+    expect(s.live().scraps).toBe(6);
+    expect(sparksOf(s)).toEqual([4, 4]);
+    // The streaks are long and fast, with a wide cone and some pull; they are bigger than before and not a ring.
+    const sparkCall = s.fx.ps.burst.mock.calls.find((c) => (c[0] as { colors: number[] }).colors.length === 1 && (c[0] as { colors: number[] }).colors[0] === 0xffffff);
+    const sdef = (sparkCall as unknown[])[0] as { speed: [number, number]; size: [number, number]; life: [number, number]; gravity: number; spread: number };
+    expect(sdef.speed[0]).toBeGreaterThanOrEqual(400);
+    expect(sdef.speed[1]).toBeGreaterThanOrEqual(800);
+    expect(sdef.size[0]).toBeGreaterThanOrEqual(16);
+    expect(sdef.size[1]).toBeGreaterThanOrEqual(40);
+    expect(sdef.life[1]).toBeLessThanOrEqual(0.3);
+    expect(sdef.gravity).toBeGreaterThan(0);
+    expect(sdef.spread).toBeGreaterThanOrEqual(0.4);
+    // Right at the burst the scraps are one small clump at each gash, not spread out; they are painted pictures with an edge, not the atlas's alpha-only cell.
+    const born = scrapSprites(s);
+    expect(born).toHaveLength(6);
+    // (the lines opened at (200, 100) and (260, 100); the gash is drawn a little off the enemy's tile, so the bounds are loose)
+    for (const sp of born) {
+      expect(Math.abs(sp.y - 100)).toBeLessThan(16);
+      expect(sp.x).toBeGreaterThan(170);
+      expect(sp.x).toBeLessThan(290);
+    }
+    const hits = [{ uid: 1, x: 200, y: 100 }, { uid: 2, x: 260, y: 100 }];
+    for (let i = 0; i < 90; i++) s.tick(1 / 60);
+    expect(s.live().scraps).toBe(0);
+    s.fx.ps.burst.mockClear();
+    s.battle.events.emit('cutBurst', { cutId: 1, unit: unit(), burst: 2, bursts: 3, hits });
+    for (let i = 0; i < 12; i++) s.tick(1 / 60);
+    expect(s.live().scraps).toBe(8);
+    expect(sparksOf(s)).toEqual([5, 5]);
+    for (let i = 0; i < 90; i++) s.tick(1 / 60);
+    s.fx.ps.burst.mockClear();
+    s.battle.events.emit('cutBurst', { cutId: 1, unit: unit(), burst: 3, bursts: 3, hits });
+    for (let i = 0; i < 12; i++) s.tick(1 / 60);
+    expect(s.live().scraps).toBe(10);
+    expect(sparksOf(s)).toEqual([7, 7]);
+    // The last burst's sparks are faster than the first's.
+    const speeds = s.fx.ps.burst.mock.calls.filter((c) => (c[0] as { tex: string }).tex === 'spark' && (c[3] as { speed?: number } | undefined)?.speed).map((c) => (c[3] as { speed: number }).speed);
+    expect(Math.max(...speeds)).toBeGreaterThan(1);
+    // No scrap goes through the particle system (so none is left without its edge).
+    expect(s.fx.ps.burst.mock.calls.some((c) => (c[0] as { tex: string }).tex === 'confetti')).toBe(false);
+    // They flutter: over a quarter second they travel and turn, and they differ in size and flip.
+    const before = scrapSprites(s).map((sp) => ({ x: sp.x, y: sp.y, r: sp.rotation }));
+    for (let i = 0; i < 15; i++) s.tick(1 / 60);
+    const now = scrapSprites(s);
+    expect(now).toHaveLength(10);
+    // Their throws are random (view only): a slow one whose sway swings back can end near its start, so most, not all, must have travelled.
+    expect(now.filter((sp, i) => Math.hypot(sp.x - (before[i] as { x: number }).x, sp.y - (before[i] as { y: number }).y) > 5).length).toBeGreaterThanOrEqual(8);
+    expect(now.every((sp, i) => sp.rotation !== (before[i] as { r: number }).r)).toBe(true);
+    expect(new Set(now.map((sp) => sp.scale.x.toFixed(3))).size).toBeGreaterThan(4);
+    expect(new Set(now.map((sp) => sp.scale.y.toFixed(3))).size).toBeGreaterThan(4);
+    // Alive about a second (0.8 to 1.2 s), then gone and hidden.
+    for (let i = 0; i < 30; i++) s.tick(1 / 60);
+    expect(s.live().scraps).toBeGreaterThan(0);
+    for (let i = 0; i < 40; i++) s.tick(1 / 60);
+    expect(s.live().scraps).toBe(0);
+    expect(scrapSprites(s)).toHaveLength(0);
+  });
+
+  it('flings the scraps clear of the gash fast: most are over 40 px away after 0.3 s, up and sideways, with a few arcing, never one row', () => {
+    const s = build(2);
+    const uids = [1, 2, 3, 4, 5];
+    for (const u of uids) s.enemy(u, 150 + u * 40);
+    s.scene.cast(cut(s, 1, uids, { form: true, bursts: 3 }));
+    for (let i = 0; i < 90; i++) s.tick(1 / 60);
+    s.battle.events.emit('cutOpen', { cutId: 1, unit: unit(), at: 3, bursts: 3, lines: uids.map((u) => line(u, 150 + u * 40, 100)) });
+    const born = scrapSprites(s).map((sp) => ({ x: sp.x, y: sp.y }));
+    expect(born).toHaveLength(15);
+    for (let i = 0; i < 18; i++) s.tick(1 / 60);
+    const now = scrapSprites(s);
+    expect(now).toHaveLength(15);
+    // (a scrap's clump starts within 6 px of its gash, so its distance from where it was born stands for its distance from the gash)
+    const far = now.filter((sp, i) => Math.hypot(sp.x - (born[i] as { x: number }).x, sp.y - (born[i] as { y: number }).y) > 40).length;
+    expect(far).toBeGreaterThanOrEqual(12);
+    // Different sizes and different headings (not an even ring, not a row).
+    expect(new Set(now.map((sp) => sp.scale.x.toFixed(2))).size).toBeGreaterThan(6);
+    expect(now.filter((sp, i) => sp.y < (born[i] as { y: number }).y).length).toBeGreaterThanOrEqual(10);
+  });
+
+  it('takes 0.75x of the scraps on the middle tier, rounded (2, 3, 4 for the three bursts)', () => {
+    const mid = build(1);
+    mid.enemy(1, 200);
+    mid.scene.cast(cut(mid, 1, [1], { form: true, bursts: 3 }));
+    for (let i = 0; i < 90; i++) mid.tick(1 / 60);
+    const counts: number[] = [];
+    mid.battle.events.emit('cutOpen', { cutId: 1, unit: unit(), at: 3, bursts: 3, lines: [line(1, 200, 100)] });
+    counts.push(mid.live().scraps);
+    for (const b of [2, 3]) {
+      for (let i = 0; i < 90; i++) mid.tick(1 / 60);
+      mid.battle.events.emit('cutBurst', { cutId: 1, unit: unit(), burst: b, bursts: 3, hits: [{ uid: 1, x: 200, y: 100 }] });
+      for (let i = 0; i < 12; i++) mid.tick(1 / 60);
+      counts.push(mid.live().scraps);
+    }
+    expect(counts).toEqual([2, 3, 4]);
+  });
+
+  it('spits nothing on the low tier or under reduced motion, and keeps the pools: ten wounds over three bursts free every streak and flare', () => {
+    for (const [detail, reduced] of [[0, false], [2, true]] as const) {
+      const s = build(detail, reduced);
+      s.enemy(1, 200);
+      s.scene.cast(cut(s, 1, [1], { form: true, bursts: 3 }));
+      for (let i = 0; i < 60; i++) s.tick(1 / 60);
+      s.fx.ps.burst.mockClear();
+      s.battle.events.emit('cutBurst', { cutId: 1, unit: unit(), burst: 2, bursts: 3, hits: [{ uid: 1, x: 200, y: 100 }] });
+      for (let i = 0; i < 12; i++) s.tick(1 / 60);
+      expect(sparksOf(s)).toEqual([]);
+      expect(s.live().scraps).toBe(0);
+    }
+    const s = build(2);
+    const uids = Array.from({ length: 10 }, (_, i) => i + 1);
+    for (const u of uids) s.enemy(u, 150 + u * 25);
+    s.scene.cast(cut(s, 1, uids, { form: true, bursts: 3 }));
+    for (let i = 0; i < 90; i++) s.tick(1 / 60);
+    const lines = uids.map((u) => line(u, 200, 100));
+    s.battle.events.emit('cutOpen', { cutId: 1, unit: unit(), at: 3, bursts: 3, lines });
+    const kids = layerOf(s).children.length;
+    for (let b = 2; b <= 3; b++) {
+      s.battle.events.emit('cutBurst', { cutId: 1, unit: unit(), burst: b, bursts: 3, hits: uids.map((u) => ({ uid: u, x: 200, y: 100 })) });
+      for (let i = 0; i < 18; i++) s.tick(1 / 60);
+    }
+    expect(layerOf(s).children.length).toBeLessThanOrEqual(Math.max(kids, 3 * 2 + 36 + 36 + 1));
+    expect(s.live().scraps).toBeLessThanOrEqual(128);
+    for (let i = 0; i < 120; i++) s.tick(1 / 60);
+    expect(s.live().hops).toBe(0);
+    expect(s.live().scraps).toBe(0);
+    expect(s.live().lines).toHaveLength(0);
+  });
+
+  it('has two listeners (cutOpen, cutBurst) and gives them back on destroy', () => {
+    const s = build(2);
+    cast(s, [executed(FROM + 100, 41, 300)]);
+    expect(s.listeners()).toBe(2);
+    s.scene.destroy();
+    expect(s.listeners()).toBe(0);
+    expect(s.front.children).toHaveLength(0);
   });
 });
 
@@ -551,8 +780,8 @@ describe('the samurai\'s cut: reduced motion, the low tier and the pools', () =>
       for (let i = 0; i < 10; i++) s.tick(1 / 60);
       if (n % 2 === 0) open(s, n, uids.map((u) => line(u, 200, 40)));
     }
-    // At most three afterimages (head + ribbon each) and 36 lines (a root each) and 12 comets.
-    expect(layerOf(s).children.length).toBeLessThanOrEqual(3 * 2 + 36 + 12);
+    // At most three afterimages (head + ribbon each) and 36 lines (a root each) and 24 comets.
+    expect(layerOf(s).children.length).toBeLessThanOrEqual(3 * 2 + 36 + 24);
     expect(s.live().lines.length).toBeLessThanOrEqual(36);
   });
 
@@ -561,10 +790,10 @@ describe('the samurai\'s cut: reduced motion, the low tier and the pools', () =>
     s.enemy(1, 200);
     s.scene.cast(cut(s, 1, [1]));
     s.tick(1 / 60);
-    expect(s.listeners()).toBe(1);
+    expect(s.listeners()).toBe(2);
     s.scene.destroy();
     expect(s.front.children).toHaveLength(0);
-    // The listener is given back, and an event after destroy does nothing and throws nothing.
+    // The listeners are given back, and an event after destroy does nothing and throws nothing.
     expect(s.listeners()).toBe(0);
     expect(() => open(s, 1, [line(1, 0, 0)])).not.toThrow();
     expect(s.live().lines).toHaveLength(0);

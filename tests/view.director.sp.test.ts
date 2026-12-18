@@ -16,7 +16,7 @@ vi.mock('@/fx', async (original) => ({
 
 // The dispatcher is tested with stand-ins for what it hands the casts to: the scenes and the intro (a name bubble needs fonts).
 const spies = vi.hoisted(() => ({
-  intro: { first: vi.fn(), update: vi.fn(), clear: vi.fn(), destroy: vi.fn() },
+  intro: { first: vi.fn(), formFirst: vi.fn(), update: vi.fn(), clear: vi.fn(), destroy: vi.fn() },
   scene: { cast: vi.fn(), runHit: vi.fn(), runBurst: vi.fn(), runEnd: vi.fn(), bite: vi.fn(), update: vi.fn(), clear: vi.fn(), destroy: vi.fn() },
   made: [] as string[],
   /** Skills whose factory should throw, and how many times each factory was asked. */
@@ -26,6 +26,7 @@ const spies = vi.hoisted(() => ({
 vi.mock('@/view/director/sp/intro', () => ({
   SpIntro: class {
     first = spies.intro.first;
+    formFirst = spies.intro.formFirst;
     update = spies.intro.update;
     clear = spies.intro.clear;
     destroy = spies.intro.destroy;
@@ -58,7 +59,7 @@ import type { BattleApi, BattleEvents, EnemyId, EnemyState, SpCastEvent, SpShove
 import { PATH_LENGTH, pathPoint } from '@/game/geometry';
 import { mountSp } from '@/view/director/sp';
 import { Age, spanK } from '@/view/director/sp/span';
-import { CUTIN_QUEUE, STAGE_GAP, StageRule, bubbleLift, introFor } from '@/view/director/sp/stageRule';
+import { CUTIN_QUEUE, STAGE_GAP, StageRule, bubbleLift, introFor, seriesStep } from '@/view/director/sp/stageRule';
 import { pointsAlong, roadInReach, runHolds, runsAround } from '@/view/director/sp/road';
 import { makeShove } from '@/view/director/sp/shove';
 import type { SpEnv } from '@/view/director/sp/types';
@@ -232,7 +233,7 @@ describe('the road inside a cat\'s reach', () => {
 // ── the dispatcher ──
 
 interface Harness {
-  battle: { spOn: boolean; time: number; enemies: EnemyState[]; events: Emitter<BattleEvents> };
+  battle: { spOn: boolean; time: number; enemies: EnemyState[]; events: Emitter<BattleEvents>; skillForm: () => boolean };
   stage: Stage;
   on: Bus;
   handlers: number;
@@ -245,7 +246,7 @@ function harness(spOn: boolean): Harness {
   const h = { handlers: 0 } as Harness;
   const frames: Array<(dt: number) => void> = [];
   const disposers: Array<() => void> = [];
-  h.battle = { spOn, time: 0, enemies: [], events };
+  h.battle = { spOn, time: 0, enemies: [], events, skillForm: () => false };
   h.stage = {
     now: 0,
     ctx: { battle: h.battle },
@@ -306,6 +307,15 @@ describe('the skills\' dispatcher', () => {
     h.battle.events.emit('spCast', cast('wanted', true));
     expect(spies.made).toEqual(['shove', 'wanted']);
     expect(Object.keys(staging?.scenes ?? {}).sort()).toEqual(['shove', 'wanted']);
+  });
+
+  it('knows which casts are a class quest form\'s series: the frost queen\'s falls are; the gunner\'s duel is one cast, drawn like any other', () => {
+    expect([seriesStep(cast('knock', false, { fall: 2 })), seriesStep(cast('knock', false, {})), seriesStep(cast('cut', false, { volley: 2 })), seriesStep(cast('wanted', false, { duel: 5 }))]).toEqual([2, 0, 0, 0]);
+    const h = harness(true);
+    mountSp(h.stage, h.on);
+    h.stage.now = 10;
+    h.battle.events.emit('spCast', cast('wanted', false, { duel: 5 }));
+    expect(spies.scene.cast).toHaveBeenCalledTimes(1);
   });
 
   it('builds the scene of a cast that LOST the stage rule too (a scene that follows the simulation\'s state must exist), and the lost cast shows nothing', () => {

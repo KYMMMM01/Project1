@@ -124,7 +124,7 @@ beforeEach(() => {
 });
 
 function open(options: UnitId[], spOn: boolean): SummonPickPopup {
-  const env = { battle: { spOn, units: [], pickSummon: () => null }, ctx: { command: (_n: string, fn: () => string | null) => fn() }, lessonOn: () => false };
+  const env = { battle: { spOn, units: [], pickSummon: () => null, skillForm: () => false }, ctx: { command: (_n: string, fn: () => string | null) => fn() }, lessonOn: () => false };
   const p = new SummonPickPopup(env as never, options, false);
   p.layout(720, 1280);
   return p;

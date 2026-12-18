@@ -230,6 +230,15 @@ export class Profile extends RoutineProfile {
     await this.flush();
   }
 
+  /** The paid toy reroll of the run in progress was paid for: kept with the run, so a resume from a save older than it does not charge it again. */
+  async notePaidReroll(): Promise<void> {
+    const p = this.data.pending;
+    if (!p || p.paidReroll) return;
+    p.paidReroll = true;
+    this.commit();
+    await this.flush();
+  }
+
   /** Throw the interrupted run away without any reward. */
   async discardPendingRun(): Promise<void> {
     if (!this.data.pending) return;

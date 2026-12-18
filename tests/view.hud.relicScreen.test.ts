@@ -21,13 +21,17 @@ vi.mock('@/core/math', () => ({ mixColor: () => 0 }));
 vi.mock('@/core/tween', () => ({ Ease: new Proxy({}, { get: () => () => 0 }) }));
 vi.mock('@/fx', () => ({ flyTo: () => undefined, renderOnce: (c: unknown) => void kit.drawn.push(c) }));
 vi.mock('@/guide', () => ({ topicTeach: () => 'teach' }));
-vi.mock('@/meta', () => ({ errorKey: () => 'e', profile: { pay: () => Promise.resolve({ ok: true }) } }));
+vi.mock('@/meta', () => ({ errorKey: () => 'e', profile: { pay: () => Promise.resolve({ ok: true }), notePaidReroll: () => Promise.resolve() } }));
 vi.mock('@/platform', () => ({ ads: { status: () => ({ reason: 'ok' }) } }));
 vi.mock('@/view/timing', () => ({ TOY_BURST: 0, TOY_FLY: 0, TOY_HANG: 0 }));
 vi.mock('@/game', () => ({
-  relicDef: (id: string) => ({ rarity: id.split(':')[0], nameKey: `${id}.name`, descText: () => `${id} text` }),
+  relicDef: (id: string) => ({ rarity: id.includes(':') ? id.split(':')[0] : 'epic', nameKey: `${id}.name`, descText: () => `${id} text` }),
+  // Butler level 5 alone has no free reroll (src/game/data/stakes.ts).
+  stakeRules: (stake: number) => ({ freeRerolls: stake >= 5 ? 0 : 1 }),
 }));
 vi.mock('../src/view/hud/policy', () => ({ offerRoute: () => 'none' }));
+/** The ribbon's class sheet is faked: it is the test's own to answer (see `FakeEnv.modal`). */
+vi.mock('../src/view/hud/popups/RibbonClassPopup', () => ({ RibbonClassPopup: class {} }));
 vi.mock('../src/view/hud/kit', async () => {
   const { Container } = await import('pixi.js');
   class PressCard extends Container {
@@ -137,7 +141,7 @@ import { RelicScreen } from '../src/view/hud/screens/RelicScreen';
 
 type Offer = string[];
 interface FakeEnv {
-  battle: { pending: unknown; act: number; init: { mode: string; startPick?: boolean } };
+  battle: { pending: unknown; act: number; init: { mode: string; stake?: number; startPick?: boolean } };
   ctx: { command: (name: string, fn: () => unknown) => unknown; anchor: () => { x: number; y: number } };
   sandbox: boolean;
   tutorial: boolean;
@@ -145,6 +149,10 @@ interface FakeEnv {
   released: number;
   holdPause: () => () => void;
   lessonOn: () => boolean;
+  /** What a modal answers: the class the ribbon's sheet returns (null: Back). */
+  modal: (popup: unknown) => Promise<string | null>;
+  answer: string | null;
+  modals: number;
 }
 
 function env(): FakeEnv {
@@ -160,6 +168,12 @@ function env(): FakeEnv {
       return () => void e.released++;
     },
     lessonOn: () => false,
+    modal: () => {
+      e.modals++;
+      return Promise.resolve(e.answer);
+    },
+    answer: null,
+    modals: 0,
   };
   return e;
 }
@@ -188,6 +202,87 @@ describe('the toy screen', () => {
     kit.hides.length = 0;
     kit.reduced = false;
     kit.layer.removeChildren();
+  });
+
+  it('offers a swap under the title only while a card has one left', () => {
+    const e = env();
+    const swapOffer = (swaps: number[]): unknown => ({ ...(offer(['common:a', 'rare:b', 'epic:c'], 0) as object), source: 'start', swaps, spare: 5 });
+    // Butler level 5: no free swap on any card.
+    e.battle.pending = swapOffer([0, 0, 0]);
+    const s = new RelicScreen(e as never);
+    advance(0.2);
+    const line = (s as unknown as { head: { line: { text: string } } }).head.line;
+    expect(line.text).toBe('hud.relic.one');
+    // The paid "one more each" gives every card a swap.
+    e.battle.pending = swapOffer([1, 1, 1]);
+    s.open();
+    advance(0.2);
+    expect(line.text).toBe('hud.relic.oneSwap');
+    // Every swap spent.
+    e.battle.pending = swapOffer([0, 0, 0]);
+    s.open();
+    advance(0.2);
+    expect(line.text).toBe('hud.relic.one');
+  });
+
+  it('keeps its cards by slot after a swap of the middle card, which is built last, so a pick flies from the card that was tapped', () => {
+    const e = env();
+    const swapOffer = (options: string[]): unknown => ({ ...(offer(options, 0) as object), source: 'start', swaps: [1, 1, 1], spare: 5 });
+    e.battle.pending = swapOffer(['common:a', 'rare:b', 'epic:c']);
+    const s = new RelicScreen(e as never);
+    advance(0.2);
+    e.battle.pending = swapOffer(['common:a', 'rare:x', 'epic:c']);
+    s.render();
+    advance(0.2);
+    const cards = (s as unknown as { cards: Container[] }).cards;
+    const nameOf = (c: Container | undefined): string | undefined =>
+      c?.children.map((x) => (x as unknown as { text?: string }).text).find((t) => t?.endsWith('.name'));
+    expect([0, 1, 2].map((i) => nameOf(cards[i]))).toEqual(['common:a.name', 'rare:x.name', 'epic:c.name']);
+  });
+
+  it('asks which class the purebred ribbon is tied to before taking it, and Back takes nothing', async () => {
+    const e = env();
+    const taken: Array<[number, unknown]> = [];
+    (e.battle as unknown as { pickRelic: (i: number, o?: unknown) => null }).pickRelic = (i, o) => {
+      taken.push([i, o]);
+      return null;
+    };
+    e.battle.pending = offer(['common:a', 'purebred_ribbon', 'rare:c']);
+    const s = new RelicScreen(e as never);
+    advance(0.2);
+    const pick = (i: number): void => (s as unknown as { pick: (i: number) => void }).pick(i);
+    // A plain toy is taken at once, with no sheet.
+    pick(0);
+    expect(e.modals).toBe(0);
+    expect(taken).toEqual([[0, undefined]]);
+    taken.length = 0;
+    // The ribbon opens the sheet; Back (null) leaves the offer as it was.
+    e.answer = null;
+    pick(1);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(e.modals).toBe(1);
+    expect(taken).toEqual([]);
+    expect(s.isOpen).toBe(true);
+    // A class answers the pick with it.
+    e.answer = 'mage';
+    pick(1);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(e.modals).toBe(2);
+    expect(taken).toEqual([[1, { cls: 'mage' }]]);
+  });
+
+  it('opens one class sheet at a time', async () => {
+    const e = env();
+    e.battle.pending = offer(['common:a', 'purebred_ribbon', 'rare:c']);
+    const s = new RelicScreen(e as never);
+    advance(0.2);
+    const pick = (s as unknown as { pick: (i: number) => void }).pick.bind(s);
+    pick(1);
+    pick(1);
+    expect(e.modals).toBe(1);
+    await Promise.resolve();
   });
 
   it('can be built asleep: nothing shows and the game is not held until an offer wakes it', () => {
@@ -381,6 +476,16 @@ describe('the toy screen', () => {
       // The bar was not built again for the offer.
       expect(marker.destroyed).toBe(false);
       expect(line.text).toBe('hud.relic.oneSwap');
+    });
+
+    it('at a stake with no free swap draws the header of an offer whose cards have none', () => {
+      const e = env();
+      e.battle.init.startPick = true;
+      e.battle.init.stake = 5;
+      const s = new RelicScreen(e as never, undefined, true);
+      s.prewarm()[0]?.();
+      const line = (s as unknown as { head: { line: { text: string } } }).head.line;
+      expect(line.text).toBe('hud.relic.one');
     });
 
     it('with card swaps draws the two kinds of swap tab once into the hidden target and lets them go', () => {

@@ -4,10 +4,10 @@ import { CELL_COUNT, FIELD_H, FIELD_W, cellCenterX, cellCenterY, pathGap } from 
 import { LASER_COOLDOWN, LASER_DURATION, MAX_ENEMY_SPEED, PROJECTILE_RETARGET, TICK, hpIndex } from '../data/balance';
 import { SYNERGY_SPECIAL } from '../data/classes';
 import type { AttackSpec, HitEffect } from '../data/types';
-import { addFish } from './economy';
 import { applyStatus, damageEnemy, pullEnemy } from './enemies';
 import type { Sim } from './sim';
 import { followVolley } from './sp/clones';
+import { duelBite, duelFoe } from './sp/wanted';
 import type { SimEnemy, SimProjectile, SimUnit, SimZone } from './types';
 
 const CELL_X = new Float64Array(CELL_COUNT);
@@ -211,7 +211,9 @@ export function launch(s: Sim, u: SimUnit, target: SimEnemy, cell: number = u.ce
 /** Damage and effects of a landed single shot, a ninja star or a splash shell. */
 function impact(s: Sim, u: SimUnit, victim: SimEnemy, ix: number, iy: number, dmg: number): void {
   const attack = u.spec.attack;
-  const crit = rollCrit(s, u);
+  // A duelling gunner's shot at its duel enemy is always a critical hit, and no die is rolled for it.
+  const duel = u.duel !== null && u.duel.enemy === victim;
+  const crit = duel || rollCrit(s, u);
   if (attack.shape === 'splash') {
     const radius = attack.radius * areaOf(s, u);
     collectNear(s, ix, iy, radius, null);
@@ -226,6 +228,7 @@ function impact(s: Sim, u: SimUnit, victim: SimEnemy, ix: number, iy: number, dm
     return;
   }
   hit(s, u, victim, dmg, crit, 1);
+  if (duel && !victim.dead) duelBite(s, u, victim);
   if (attack.shape === 'single' && attack.effect) applyEffect(s, u, victim, attack.effect);
   if (u.ricochet > 0) ricochet(s, u, victim, dmg, crit);
 }
@@ -493,10 +496,12 @@ export function updateUnits(s: Sim): void {
     const blocked = (s.hazardCount[c] as number) > 0 || now < u.recoverAt;
     u.blocked = blocked;
     if (blocked) continue;
-    u.charge += TICK / u.stats.interval;
+    // The gunner's duel: only the duel enemy is shot at (the range is ignored) and the gauge fills faster, until the duel ends.
+    const foe = u.duel ? duelFoe(s, u) : null;
+    u.charge += (foe && u.duel ? u.duel.speed * TICK : TICK) / u.stats.interval;
     if (u.charge >= 1) {
-      let target: SimEnemy | null = null;
-      if (now >= u.searchAfter) target = pickTarget(s, u);
+      let target: SimEnemy | null = foe;
+      if (!target && now >= u.searchAfter) target = pickTarget(s, u);
       if (target) {
         fire(s, u, target);
         u.charge -= 1;
@@ -739,14 +744,10 @@ export function updateLaser(s: Sim): void {
 
 // ───────────────────────────── timed relics ─────────────────────────────
 
-/** Auto feeder and shooting star. */
+/** The shooting star. */
 export function updateRelics(s: Sim): void {
   const now = s.time;
   const fx = s.fx;
-  if (fx.feederEvery && now >= s.feederAt) {
-    s.feederAt += fx.feederEvery;
-    addFish(s, fx.feederFish ?? 0, 'relic');
-  }
   if (fx.starEvery && now >= s.starAt) {
     s.starAt += fx.starEvery;
     shootingStar(s, fx.starTargets ?? 0, (fx.starHp ?? 0) * hpIndex(s.wave));

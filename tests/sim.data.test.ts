@@ -257,9 +257,9 @@ describe('enemies', () => {
 });
 
 describe('relics', () => {
-  it('has 30 relics with rarities from the roster', () => {
-    expect(allRelicDefs()).toHaveLength(30);
-    expect(new Set(RELIC_IDS).size).toBe(30);
+  it('has 37 relics with rarities from the roster', () => {
+    expect(allRelicDefs()).toHaveLength(37);
+    expect(new Set(RELIC_IDS).size).toBe(37);
     for (const d of allRelicDefs()) expect(d.rarity).toBe(RELIC_RARITY[d.id]);
   });
 

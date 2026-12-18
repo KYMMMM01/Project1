@@ -284,7 +284,7 @@ class Hud implements HudPart {
     });
     env.on(battle.events, 'defeat', ({ reason }) => (this.defeatReason = reason));
     // A banner or caption is about to take the top of the screen: a hint waits until it has gone.
-    for (const type of ['waveStart', 'synergy', 'relicGain', 'actClear', 'bossAbility', 'hazardWarn', 'enrage', 'rescued'] as const) {
+    for (const type of ['waveStart', 'synergy', 'relicGain', 'questDone', 'actClear', 'bossAbility', 'hazardWarn', 'enrage', 'rescued'] as const) {
       env.on(battle.events, type, () => env.hints.hold(BANNER_HOLD));
     }
     env.on(battle.events, 'laser', () => env.hints.used('laser'));

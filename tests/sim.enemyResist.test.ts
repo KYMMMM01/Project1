@@ -1,7 +1,7 @@
 /**
  * Armour of the ordinary enemies and slow resistance (2026-10-10 batch, rules §9 and §11): every enemy's numbers as a table, the
  * slow rule `min(amount x (1 + toy boost), cap) x (1 - resist)` through applyStatus and through the cats that call it, and what the
- * resistance must leave alone (freeze, stun, the black hole, the global walk slow of the nap blanket, every other status).
+ * resistance must leave alone (freeze, stun, the black hole, every other status).
  */
 import { describe, expect, it } from 'vitest';
 import { ENEMY_IDS, type BattleApi, type EnemyId } from '@/game/api';
@@ -358,19 +358,6 @@ describe('what slow resistance leaves alone', () => {
     expect(pullEnemy(sim, drop, 10, zone(1, 1))).toBe(10);
     expect(pullEnemy(sim, cucumber, 10, zone(1, 1))).toBe(10);
     expect(drop.travelled).toBe(cucumber.travelled);
-  });
-
-  it('the nap blanket still slows every enemy\'s walk by 10%, a resisting one included', () => {
-    const blanket = newSim();
-    const plain = newSim();
-    quietWave(blanket);
-    quietWave(plain);
-    gainRelic(blanket, 'nap_blanket');
-    const a = foe(blanket, 'drop', 0);
-    const b = foe(plain, 'drop', 0);
-    advance(blanket, 1);
-    advance(plain, 1);
-    expect(a.travelled / b.travelled).toBeCloseTo(0.9, 6);
   });
 
   it('the pill\'s aura and the needle boss\'s vaccination still make an enemy immune to slows', () => {

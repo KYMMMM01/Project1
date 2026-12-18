@@ -1,6 +1,6 @@
 /**
- * The battle's first-use work, asked of the warm-up queue (src/fx/warm.ts) at the moments it can be done for free. At the start of
- * a battle: the particle shader and effect sheet, the cats' and toys' pictures, the chests and the paw, and the sounds every fight plays
+ * The battle's first-use work, asked of the warm-up queue (src/fx/warm.ts) at the moments it can be done for free. While the scene is
+ * built: the particle shader and effect sheet, done at once. At the start of a battle: the cats' and toys' pictures, the chests and the paw, and the sounds every fight plays
  * (menus, the summon ladder, merges, plain hits) with those of the cats on the board. Whenever the wave counter or the phase moves (the
  * three-second preparation, the pick of three, the toy screen): what the coming wave and the one after it will draw and play (`battle.previewWave`
  * says which kinds, most urgent first; an elite's or a boss's warning, cry and collapse). Whenever a cat appears: its release and impact sounds
@@ -62,8 +62,14 @@ export class BattleWarmup {
   private readonly offs: Array<() => void> = [];
 
   constructor(private readonly battle: BattleApi) {
-    // The particle shader and its sheet first: the biggest single piece, and nothing is moving yet.
-    warm.request('pipe:particles', WARM_PRIO.pipe, 30, warmParticles);
+    // The particle shader and its sheet now, not through the queue: the biggest single piece (25 to 70 ms on a phone) is paid in the frame that
+    // builds the scene, under the transition's cover, instead of in the first frames the player sees (the start pick's deal or the preparation).
+    // Like a queued piece, a failure (a lost context, a driver that will not link) is only reported: the battle draws its particles anyway.
+    try {
+      warmParticles();
+    } catch (err) {
+      console.warn('[warm] "pipe:particles" failed', err);
+    }
     // The frame-wide vignette of the big summon reveals, the boss warning and the danger edge.
     warm.request('fx:vignette', WARM_PRIO.pipe, 1, () => uploadTexture(fxVignette()));
     // The symbols no game font carries (a middle dot, a minus sign), drawn once so the first text with one of them does not pay for finding a font.

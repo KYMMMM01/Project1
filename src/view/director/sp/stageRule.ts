@@ -10,6 +10,36 @@
  */
 export const STAGE_GAP = 0.25;
 
+/**
+ * Where a cast stands in a class quest form's series (the frost queen's three falls): 0 for any other cast, 1 for the first fall, 2 and more
+ * for the later ones. Those come 0.5 s of battle time after the first, under the gap at 3x, and the form is one skill: a later one is shown
+ * exactly when the first one of its series was (`FormSeries`).
+ */
+export function seriesStep(e: { skill: string; data: unknown }): number {
+  const d = e.data as { fall?: number };
+  if (e.skill === 'knock') return d.fall ?? 0;
+  return 0;
+}
+
+/** Remembers, per cat, whether the first cast of its current series was shown, so that the later ones follow it in or out. */
+export class FormSeries {
+  private readonly shown = new Map<number, boolean>();
+
+  /** The first of a series: note whether it was shown. */
+  head(uid: number, shown: boolean): void {
+    this.shown.set(uid, shown);
+  }
+
+  /** A later one: whether its series' first was shown. */
+  follows(uid: number): boolean {
+    return this.shown.get(uid) === true;
+  }
+
+  clear(): void {
+    this.shown.clear();
+  }
+}
+
 export class StageRule {
   private last = -Infinity;
   /** Casts shown and casts that lost (stats for the QA hooks). */

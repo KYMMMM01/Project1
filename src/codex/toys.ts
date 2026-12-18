@@ -1,7 +1,8 @@
-/** The toy codex's list: the 30 toys by rarity, filtered by one, and the words of a toy's row. */
+/** The toy codex's list: the toys by rarity, filtered by one, and the words of a toy's row. */
 import { t } from '@/core/i18n';
+import { skillsOn } from '@/core/skillSwitch';
 import { RELIC_IDS, type RelicId } from '@/game/api';
-import { relicDef } from '@/game/data/relics';
+import { isClassQuest, relicDef } from '@/game/data/relics';
 import { RELIC_RARITY } from '@/game/data/roster';
 import { toyShape, type ToyShape } from '@/view/field/toyCells';
 import './strings';
@@ -11,9 +12,10 @@ export type ToyRarity = (typeof TOY_RARITIES)[number];
 export type ToyFilter = 'all' | ToyRarity;
 export const TOY_FILTERS: readonly ToyFilter[] = ['all', ...TOY_RARITIES];
 
-/** The toys of a rarity (all of them for 'all'), in the order of the data: common first. */
-export function toysFor(filter: ToyFilter): RelicId[] {
-  return RELIC_IDS.filter((id) => filter === 'all' || RELIC_RARITY[id] === filter);
+/** The toys of a rarity (all of them for 'all'), in the order of the data: common first. With the skills off the class quests are left
+ *  out, as no run offers them then (`offerPool`), the way the guide leaves out its skill topics (`topicShown`). */
+export function toysFor(filter: ToyFilter, skills: boolean = skillsOn()): RelicId[] {
+  return RELIC_IDS.filter((id) => (skills || !isClassQuest(id)) && (filter === 'all' || RELIC_RARITY[id] === filter));
 }
 
 export interface ToyItem {
