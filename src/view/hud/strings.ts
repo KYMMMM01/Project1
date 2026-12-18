@@ -2,6 +2,18 @@
 import { addStrings } from '@/core/i18n';
 
 addStrings('ko', {
+  // a class quest's toy, in its tap bubble (the shelf shows the same as a thin bar under the icon)
+  'hud.toy.quest': '진행 {n}/{goal}',
+  'hud.toy.questDone': '완료!',
+  // the roomy bed's and the purebred ribbon's lines in their tap bubbles
+  'hud.toy.bed': '현재 피해량 증가 : +{n}%',
+  'hud.toy.ribbon': '고른 직업: {name}',
+  // the purebred ribbon's class choice, and what the class sheet says of a boosted or switched-off class
+  'hud.ribbon.title': '순종 리본',
+  'hud.ribbon.sub': '직업 하나를 골라요. 그 직업은 시너지 종류를 {n}종 더 쳐 주고 수치는 {x}배가 되며, 다른 직업의 시너지는 꺼져요.',
+  'hud.class.boost': '{x}배',
+  'hud.class.ribbonKinds': '리본 +{n}종',
+  'hud.class.off': '시너지가 꺼져 있어요',
   // top area
   // The wave label is 204 px of 24 px text: "스테이지 3 · 웨이브 12/24" is 236 px and would be cut, so the word "웨이브" is left out
   // (the banner at the start of every wave says it in full). The endless label has no total and room for "번째".
@@ -254,6 +266,15 @@ addStrings('ko', {
 });
 
 addStrings('en', {
+  'hud.toy.quest': 'Progress {n}/{goal}',
+  'hud.toy.questDone': 'Complete!',
+  'hud.toy.bed': 'Damage bonus now: +{n}%',
+  'hud.toy.ribbon': 'Chosen class: {name}',
+  'hud.ribbon.title': 'Purebred Ribbon',
+  'hud.ribbon.sub': 'Choose one class. It counts {n} more kind for its synergy and its numbers become x{x}; every other class loses its synergy.',
+  'hud.class.boost': 'x{x}',
+  'hud.class.ribbonKinds': 'ribbon +{n}',
+  'hud.class.off': 'Synergy is off',
   // Same form as the Korean label: "Stage 3 · Wave 12/24" is 218 px and the label has 204. The endless label has no total, so it keeps "Wave".
   'hud.wave': 'Stage {act} · {wave}/{total}',
   'hud.waveOpen': 'Stage {act} · Wave {wave}',

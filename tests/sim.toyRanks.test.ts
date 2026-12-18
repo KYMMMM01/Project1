@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RELIC_IDS, type RelicId } from '@/game/api';
 import type { RelicFx } from '@/game/data/types';
 import { RELIC_RARITY_WEIGHTS } from '@/game/data/balance';
-import { COUNTER_RELICS, allRelicDefs, relicDef, relicSpec } from '@/game/data/relics';
+import { CLASS_QUESTS, COUNTER_RELICS, allRelicDefs, isStartOnly, relicDef, relicSpec } from '@/game/data/relics';
 import { RARITIES, RELIC_RARITY } from '@/game/data/roster';
 import { playRun } from '@/game/sim/runner';
 import { setLang, t } from '@/core/i18n';
@@ -28,9 +28,11 @@ afterAll(() => {
 });
 
 describe('toy ranks', () => {
-  it('has 8 common, 8 rare, 8 epic and 6 legendary toys, and every rank can fill an offer of three twice over', () => {
+  it('has 8 common, 10 rare (the roomy bed and retirement among them), 13 epic (the four class quests and the purebred ribbon among them) and 6 legendary toys, and every rank can fill an offer of three twice over', () => {
     const count = Object.fromEntries(RANKS.map((r) => [r, RELIC_IDS.filter((id) => RELIC_RARITY[id] === r).length]));
-    expect(count).toEqual({ common: 8, rare: 8, epic: 8, legendary: 6 });
+    expect(count).toEqual({ common: 8, rare: 10, epic: 13, legendary: 6 });
+    // The quests and the ribbon are only in the pick before the first wave: the shop's epic toys alone still fill an offer twice over.
+    expect(RELIC_IDS.filter((id) => RELIC_RARITY[id] === 'epic' && !isStartOnly(id)).length).toBe(8);
     for (const r of RANKS) expect(count[r], r).toBeGreaterThanOrEqual(6);
   });
 
@@ -42,21 +44,18 @@ describe('toy ranks', () => {
     // bots measured it weak at rare: the rank goes up, not the numbers (docs/명세_전투규칙.md §13, "리드 조정").
     expect(RELIC_RARITY.heating_pad).toBe('epic');
     expect(relicSpec('heating_pad').fx).toEqual({ slowBoost: 0.3, slowedDamage: 0.15 });
-    // Nap blanket: "weak" -> rare, with the walk slowed 10% as before and a second effect: every enemy takes 8% more damage (the owner's number). The spawn-window
-    // stretch the lead tried first (spawnSlow 0.08) measured neutral and was taken out again; only the hourglass has one.
+    // Nap blanket: rare, a blanket on the middle column whose cats deal 20% more damage and fill their gauge 50% faster (the owner's choice of
+    // 2026-12-15: a column, so its two ends on the walkway are a warrior's too; the enemy-wide slow and damage of before are gone). It never had a spawn stretch.
     expect(RELIC_RARITY.nap_blanket).toBe('rare');
-    expect(relicSpec('nap_blanket').fx).toEqual({ enemySlow: 0.1, enemyDamageTaken: 0.08 });
+    expect(relicSpec('nap_blanket').fx).toEqual({ midColDamage: 0.2, midColSp: 0.5 });
     expect(relicSpec('nap_blanket').fx.spawnSlow).toBeUndefined();
     expect(relicSpec('hourglass').fx.spawnSlow).toBe(0.1);
   });
 
-  it('keeps the second-round values the owner set: the batteries at rare with 3 s and 4 s, the blanket taking 8%, the sardine crate 100 fish and a price cap 15 lower', () => {
+  it('keeps the second-round values the owner set: the batteries at rare with 3 s and 4 s, the sardine crate 100 fish and a price cap 15 lower', () => {
     // Batteries: the owner put them back at rare (as before batch 4) and then set +3 s of laser and 4 s off the recharge himself (they were 2 and 3).
     expect(RELIC_RARITY.batteries).toBe('rare');
     expect(relicSpec('batteries').fx).toEqual({ laserDuration: 3, laserCooldownCut: 4 });
-    // Nap blanket: still rare, every enemy takes 8% (not the 12% of the third pass).
-    expect(RELIC_RARITY.nap_blanket).toBe('rare');
-    expect(relicSpec('nap_blanket').fx.enemyDamageTaken).toBe(0.08);
     // Sardine crate: still epic, 100 fish at once and the summon price cap 15 lower (+50 / -10 before).
     expect(RELIC_RARITY.sardine_crate).toBe('epic');
     expect(relicSpec('sardine_crate').fx).toEqual({ instantFish: 100, costCapCut: 15 });
@@ -77,12 +76,11 @@ describe('toy ranks', () => {
     }
   });
 
-  it('names real toys as the answers to an act\'s trait, and none that the bots found harmful (the nap blanket)', () => {
+  it('names real toys as the answers to an act\'s trait', () => {
     for (const list of Object.values(COUNTER_RELICS)) {
       expect(list.length).toBeGreaterThan(0);
       for (const id of list) {
         expect(RELIC_IDS as readonly string[]).toContain(id);
-        expect(id).not.toBe('nap_blanket');
       }
     }
   });
@@ -113,7 +111,8 @@ describe('toy texts', () => {
     // A toy added later has to be listed here (the record is complete by type).
     const pct = (x: number | undefined): number => Math.round((x ?? NaN) * 100);
     const n = (x: number | undefined): number => x ?? NaN;
-    const shown: Record<RelicId, (fx: RelicFx) => { a?: number; b?: number }> = {
+    const goal = (fx: RelicFx): number => CLASS_QUESTS.find((q) => q.bit === fx.classQuest)?.goal ?? NaN;
+    const shown: Record<RelicId, (fx: RelicFx) => { a?: number; b?: number; c?: number }> = {
       yarn_ball: (fx) => ({ a: pct(fx.speedWarriorRanger) }),
       glitter_ball: (fx) => ({ a: pct(fx.damageMagic) }),
       mouse_toy: (fx) => ({ a: pct(fx.damagePhysical) }),
@@ -132,9 +131,9 @@ describe('toy texts', () => {
       window_perch: (fx) => ({ a: pct(fx.edgeSpeed) }),
       purr_pillow: (fx) => ({ a: n(fx.actPurr) }),
       silvervine: (fx) => ({ a: pct(fx.critMult) }),
-      auto_feeder: (fx) => ({ a: n(fx.feederEvery), b: n(fx.feederFish) }),
+      auto_feeder: (fx) => ({ a: n(fx.interestPer), b: n(fx.interestCap) }),
       glass_marble: (fx) => ({ a: pct(fx.areaScale) }),
-      nap_blanket: (fx) => ({ a: pct(fx.enemySlow), b: pct(fx.enemyDamageTaken) }),
+      nap_blanket: (fx) => ({ a: pct(fx.midColDamage), b: pct(fx.midColSp) }),
       twin_bells: (fx) => ({ a: pct(fx.twinChance) }),
       lucky_coin: (fx) => ({ a: n(fx.bossPurr) }),
       sardine_crate: (fx) => ({ a: n(fx.instantFish), b: n(fx.costCapCut) }),
@@ -144,6 +143,14 @@ describe('toy texts', () => {
       golden_catnip: (fx) => ({ a: pct(fx.synergyScale) }),
       royal_crown: (fx) => ({ a: pct(fx.royalDamage) }),
       hourglass: (fx) => ({ a: n(fx.bossTime) }),
+      // The goal of a class quest is its `a`; `CLASS_QUESTS` reads it from there.
+      quest_warrior: (fx) => ({ a: goal(fx) }),
+      quest_ranger: (fx) => ({ a: goal(fx) }),
+      quest_mage: (fx) => ({ a: goal(fx) }),
+      quest_trickster: (fx) => ({ a: goal(fx) }),
+      roomy_bed: (fx) => ({ a: pct(fx.bedDamage), b: pct(fx.summonCostUp), c: n(fx.bedCap) }),
+      purebred_ribbon: (fx) => ({ a: 1 + (fx.ribbonScale ?? NaN), b: n(fx.ribbonKinds) }),
+      retirement: (fx) => ({ a: n(fx.retireLevels) }),
     };
     for (const id of RELIC_IDS as readonly RelicId[]) {
       const spec = relicSpec(id);

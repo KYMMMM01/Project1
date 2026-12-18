@@ -16,5 +16,6 @@ export function createBattle(init: BattleInit, snapshot?: BattleSnapshot): Battl
   // A save made before the skills existed carries no `sp`: it keeps the setting the caller gives it (the app passes `sp: false` for those),
   // so a run that began without skills never gets them half way. A save that has the field keeps its own.
   const own = data.init.sp === undefined && init.sp !== undefined ? { ...data.init, sp: init.sp } : data.init;
-  return new Sim(own, data);
+  // A paid reroll the resume gives back is the caller's to say (the app's record of the run), not the save's.
+  return new Sim(init.prepaidReroll ? { ...own, prepaidReroll: true } : own, data);
 }

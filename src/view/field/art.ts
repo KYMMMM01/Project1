@@ -14,6 +14,7 @@ import { SPECIAL_CELL_IDS, type ClassId, type SpecialCellId } from '@/game/api';
 import { CELL_H, CELL_W } from '@/game/geometry';
 import { CELL_LOOKS, Light, drawBuffMark, drawPaw, drawTargetMark } from '@/fx';
 import { BADGE_KINDS, type BadgeKind } from './buffMath';
+import { MAX_TOYS } from './toyCells';
 import { RING_LOOKS, RING_SIZES, type RingLook } from './shieldRing';
 
 const CLASS_ICON: Record<ClassId, IconName> = {
@@ -130,8 +131,8 @@ export interface FieldArt {
 /** The buff badge's half width (rim included), design px. */
 export const BUFF_R = 12.5;
 
-/** How far in from the cell's edge each nested toy frame lies, px: the outermost first. */
-export const TOY_INSETS: readonly number[] = [4, 9, 14];
+/** How far in from the cell's edge each nested toy frame lies, px: the outermost first, 5 px apart, one for every toy that can mark a cell (`MAX_TOYS`). */
+export const TOY_INSETS: readonly number[] = Array.from({ length: MAX_TOYS }, (_, k) => 4 + 5 * k);
 
 let cached: FieldArt | null = null;
 

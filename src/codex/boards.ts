@@ -14,7 +14,7 @@ import {
 import { toyCells, toyShape } from '@/view/field/toyCells';
 
 /** What a marked cell is: each tone has its own colour and, where it helps, its own glyph. */
-export type Tone = 'cell' | 'wet' | 'zap' | 'row' | 'ring' | 'pair' | 'aura' | 'self';
+export type Tone = 'cell' | 'wet' | 'zap' | 'row' | 'ring' | 'column' | 'pair' | 'aura' | 'self';
 
 export interface CatMark {
   cell: number;
@@ -60,15 +60,15 @@ export function toyBoard(id: RelicId): BoardDiagram | null {
   const cats = shape === 'pairs' ? PAIR_CATS : [];
   const cells: number[] = [];
   toyCells(id, classAtOf(cats), cells);
-  return { tones: tonesOf([[cells, shape === 'row' ? 'row' : shape === 'ring' ? 'ring' : 'pair']]), cats };
+  return { tones: tonesOf([[cells, shape === 'pairs' ? 'pair' : shape]]), cats };
 }
 
 /** The kinds of board cell the codex explains. */
-export const CELL_KINDS = ['plain', ...SPECIAL_CELL_IDS, 'wet', 'zap', 'tower', 'perch', 'cushion', 'bard', 'bell', 'lane'] as const;
+export const CELL_KINDS = ['plain', ...SPECIAL_CELL_IDS, 'wet', 'zap', 'tower', 'perch', 'blanket', 'cushion', 'bard', 'bell', 'lane'] as const;
 export type CellKind = (typeof CELL_KINDS)[number];
 
 /** The toy whose cells a toy-boosted kind shows. */
-const TOY_OF_CELL: Readonly<Partial<Record<CellKind, RelicId>>> = { tower: 'cat_tower', perch: 'window_perch', cushion: 'kneading_cushion' };
+const TOY_OF_CELL: Readonly<Partial<Record<CellKind, RelicId>>> = { tower: 'cat_tower', perch: 'window_perch', blanket: 'nap_blanket', cushion: 'kneading_cushion' };
 
 /** The cells of an aura's example: the cat in the middle and the cells its team effect reaches. */
 export function auraBoard(unit: UnitId): BoardDiagram {
@@ -107,6 +107,7 @@ export function cellBoard(kind: Exclude<CellKind, 'lane'>): BoardDiagram {
     }
     case 'tower':
     case 'perch':
+    case 'blanket':
     case 'cushion':
       return toyBoard(TOY_OF_CELL[kind] as RelicId) as BoardDiagram;
     case 'bard':

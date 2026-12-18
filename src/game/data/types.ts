@@ -130,6 +130,9 @@ export interface RelicFx {
   topRowRange?: number;
   topRowDamage?: number;
   sameClassNeighbourDamage?: number;
+  /** The nap blanket on the middle column (`isMidColumn`): damage the cats on it gain (0.2: 20 points), and how much faster their skill gauge fills (0.5: half as fast again). */
+  midColDamage?: number;
+  midColSp?: number;
   /** Waves between two visits of the tunnel's cat (1 = at the start of every wave, 3 = of waves 3, 6, 9...: the wave number divides by it). */
   tunnel?: number;
   slowBoost?: number;
@@ -141,12 +144,10 @@ export interface RelicFx {
   edgeSpeed?: number;
   actPurr?: number;
   critMult?: number;
-  feederEvery?: number;
-  feederFish?: number;
+  /** The interest feeder: at the end of a wave, one fish for every `interestPer` fish held, at most `interestCap` (sim/flow.ts `interestOf`). */
+  interestPer?: number;
+  interestCap?: number;
   areaScale?: number;
-  enemySlow?: number;
-  /** Extra damage every enemy takes from every source (0.12: 12% more), physical and magic, direct hits and damage over time; one factor of the vulnerability product, under its cap (sim/enemies.ts `damageEnemy`). */
-  enemyDamageTaken?: number;
   twinChance?: number;
   bossPurr?: number;
   instantFish?: number;
@@ -162,6 +163,23 @@ export interface RelicFx {
   royalDamage?: number;
   bossTime?: number;
   spawnSlow?: number;
+  /**
+   * The class quests (data/relics.ts `CLASS_QUESTS`, sim/quests.ts): the bit of each held quest toy (1 warrior, 2 ranger, 4 mage, 8 trickster).
+   * The bits of different toys add up without carrying, so the sum is the set.
+   */
+  classQuest?: number;
+  /** The roomy bed: damage every cat gains per empty tile (0.04: 4 points), counting at most `bedCap` tiles; and what summoning costs more (0.2: a fifth). */
+  bedDamage?: number;
+  bedCap?: number;
+  summonCostUp?: number;
+  /** The purebred ribbon (1 = held): its class (`Sim.ribbonCls`, chosen with the pick) gains `ribbonScale` more on every synergy number (0.5: x1.5), every other class loses its synergy. */
+  ribbon?: number;
+  ribbonScale?: number;
+  /** Kinds the ribbon's class counts on top of its cats once one of them stands (1: three kinds read as four, the special on at three). */
+  ribbonKinds?: number;
+  /** Retirement (1 = held): the toy picks left are given up and every class gains `retireLevels` class upgrade levels. */
+  retire?: number;
+  retireLevels?: number;
 }
 
 export type RelicFxKey = keyof RelicFx;
@@ -170,7 +188,7 @@ export interface RelicSpec {
   id: RelicId;
   fx: RelicFx;
   /** Values for the `{a}` / `{b}` placeholders of `relic.<id>.desc`, in display units. */
-  args: { a?: number; b?: number };
+  args: { a?: number; b?: number; c?: number };
 }
 
 /**

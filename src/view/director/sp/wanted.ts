@@ -35,6 +35,7 @@ import {
 import { EGG_SLOTS, PAPER_OLD, PORTRAIT_AT, SEPIA, wantedArt, type WantedArt } from '../../wantedArt';
 import { Gate, enemyInfo } from '../stage';
 import { Age } from './span';
+import { DuelLooks } from './wantedDuel';
 import { NIGHT_LABEL, type SpCastOf, type SpEnv, type SpScene, type SpSceneFactory } from './types';
 
 /** The share of the first span at which the cork leaves the gun: the poster has the beginning to itself. */
@@ -145,9 +146,17 @@ class WantedScene implements SpScene<'wanted'> {
   private seq = 0;
   private last: Shot | null = null;
   private readonly offBite: () => void;
+  /** The form's duel pictures (a poster and a thread that last the whole duel). */
+  private readonly duels: DuelLooks;
 
   constructor(private readonly env: SpEnv) {
     this.front = env.ctx.layers.fxFront;
+    this.duels = new DuelLooks(env, (...pieces) => {
+      // The same spot as a shot's poster: over the star archer's night, under the particle layer.
+      const night = this.front.getChildByLabel(NIGHT_LABEL);
+      const at = night ? this.front.getChildIndex(night) + 1 : 0;
+      for (const p of pieces) this.front.addChildAt(p, at);
+    });
     this.art = wantedArt();
     this.holds = biteHoldsOf(env.battle);
     this.offBite = env.battle.events.on('bite', (e) => this.onBite(e));
@@ -157,6 +166,7 @@ class WantedScene implements SpScene<'wanted'> {
     const { battle } = this.env;
     const d = e.data;
     const big = d.mode === 'bite';
+    if (d.duel > 0) this.duels.start(e);
     const s = this.take();
     this.last = s;
     s.on = true;
@@ -426,6 +436,7 @@ class WantedScene implements SpScene<'wanted'> {
   }
 
   update(dt: number, battleDt: number): void {
+    this.duels.update(dt, battleDt);
     for (const s of this.shots) {
       if (!s.on) continue;
       if (!s.landed) {
@@ -455,12 +466,14 @@ class WantedScene implements SpScene<'wanted'> {
       this.off(s);
     }
     this.holds.clear();
+    this.duels.clear();
     this.last = null;
   }
 
   destroy(): void {
     this.offBite();
     this.clear();
+    this.duels.destroy();
     for (const s of this.shots) {
       s.root.destroy({ children: true });
       s.cork.destroy();
@@ -476,6 +489,11 @@ class WantedScene implements SpScene<'wanted'> {
       corks: this.shots.filter((s) => s.on && s.cork.visible).length,
       held: this.holds.size,
     };
+  }
+
+  /** The duels drawn right now and how many of them are leaving (QA and tests). */
+  liveDuels(): { duels: number; leaving: number } {
+    return this.duels.live();
   }
 }
 

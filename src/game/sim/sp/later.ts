@@ -11,8 +11,11 @@
 import type { Sim } from '../sim';
 import type { SimEnemy, SimUnit } from '../types';
 
-/** The kinds of delayed things. The first three are the samurai's cut, the cosmo cat's meteor and the lucky cat's capsule; `probe` is for tests. */
-export type LaterKind = 'cut' | 'meteor' | 'capsule' | 'probe';
+/**
+ * The kinds of delayed things: the samurai's cut, the cosmo cat's meteor, the lucky cat's capsule, `probe` for tests, and the later falls of
+ * the gunner's and the frost queen's class quest forms.
+ */
+export type LaterKind = 'cut' | 'meteor' | 'capsule' | 'probe' | 'knock' | 'pop';
 
 export interface LaterItem {
   /** Simulation time it is due. */

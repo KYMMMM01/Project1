@@ -166,9 +166,10 @@ describe('the bite on an elite or a boss', () => {
     expect(cases).toBe(60);
   });
 
-  it('is worth the design\'s figures against real health: elite 5,387 and boss 5,121 and 21,263, and the butler level 5 ones (7,170 and 1,743)', () => {
+  it('is worth the design\'s figures against real health: elite 5,387 and boss 5,121 and 21,263, and the butler level 5 ones (8,194 and 1,992)', () => {
+    // The design's butler level 5 rows (7,170 and 1,743) were taken at +40% elite and boss health; the owner made it +60% on 2026-12-18.
     const rows: Array<[chapter: number, wave: number, stake: number, health: number, bite: number]> = [
-      [3, 12, 0, 5387, 323], [3, 16, 0, 5121, 307], [5, 24, 0, 21263, 1276], [3, 16, 5, 7170, 430], [1, 4, 5, 1743, 105],
+      [3, 12, 0, 5387, 323], [3, 16, 0, 5121, 307], [5, 24, 0, 21263, 1276], [3, 16, 5, 8194, 492], [1, 4, 5, 1992, 120],
     ];
     for (const [chapter, wave, stake, health, bite] of rows) {
       const { sim, boss } = specialArena(wave, { chapter, stake });
@@ -186,11 +187,10 @@ describe('the bite on an elite or a boss', () => {
     expect(boss.spec.ward).toBeGreaterThan(0);
     const u = gunner(sim);
     const max = boss.maxHp;
-    // Everything that would change a hit: a broken armour, a vulnerable mark, the laser's dot, the nap blanket, the vacuum inhaling.
+    // Everything that would change a hit: a broken armour, a vulnerable mark, the laser's dot, the vacuum inhaling.
     applyStatus(sim, boss, 'armor_break', 0.5, 10, null);
     applyStatus(sim, boss, 'vulnerable', 0.5, 10, null);
     boss.focused = true;
-    sim.fx.enemyDamageTaken = 0.5;
     sim.inhaleUntil = sim.time + 10;
     sim.inhaleTaken = 0.5;
     u.armorIgnore = 0.3;

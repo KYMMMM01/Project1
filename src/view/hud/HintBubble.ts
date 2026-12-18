@@ -21,6 +21,8 @@ const ARROW = 20;
 const LINK_H = 88;
 const LINK_PAPER = 64;
 const LINK_GAP = 8;
+/** Space between the text and the state line under it. */
+const NOTE_GAP = 8;
 
 export class HintBubble implements InfoView {
   private view: Container | null = null;
@@ -54,6 +56,7 @@ export class HintBubble implements InfoView {
     const fit = placeBubble({ target, w: m.w, h: m.h, bounds: this.bounds(), arrow: ARROW, prefer, avoid: this.avoid() });
     m.title?.destroy();
     m.body.destroy();
+    m.note?.destroy();
     m.link?.destroy();
     return { x: fit.x, y: fit.y, w: m.w, h: m.h, tail: fit.tail, above: fit.above };
   }
@@ -63,15 +66,16 @@ export class HintBubble implements InfoView {
     return { x: 0, y: l.safeTop + BUBBLE_MARGIN, w: l.w, h: l.h - l.safeBottom - l.safeTop - BUBBLE_MARGIN * 2 };
   }
 
-  private measure(content: InfoContent): { title: Text | null; body: Text; link: Text | null; w: number; h: number } {
+  private measure(content: InfoContent): { title: Text | null; body: Text; note: Text | null; link: Text | null; w: number; h: number } {
     const title = content.title ? uiLabel(content.title, { size: 30, color: Color.coralDark }) : null;
     const body = uiLabel(content.text, { size: 26, wrap: MAX_W - PAD * 2, lineHeight: 34 });
     balanceWrap(body, MAX_W - PAD * 2);
+    const note = content.note ? uiLabel(content.note, { size: 28, color: Color.leafDark }) : null;
     const link = content.link ? uiLabel(content.link.label, { size: 28, color: Color.inkDeep }) : null;
-    const inner = Math.max(title?.width ?? 0, body.width, link ? link.width + 96 : 0);
+    const inner = Math.max(title?.width ?? 0, body.width, note?.width ?? 0, link ? link.width + 96 : 0);
     return {
-      title, body, link, w: Math.min(MAX_W, inner + PAD * 2),
-      h: PAD * 2 + body.height + (title ? title.height + 4 : 0) + (link ? LINK_GAP + LINK_H - PAD / 2 : 0),
+      title, body, note, link, w: Math.min(MAX_W, inner + PAD * 2),
+      h: PAD * 2 + body.height + (title ? title.height + 4 : 0) + (note ? note.height + NOTE_GAP : 0) + (link ? LINK_GAP + LINK_H - PAD / 2 : 0),
     };
   }
 
@@ -79,7 +83,7 @@ export class HintBubble implements InfoView {
   show(target: Container, content: InfoContent, prefer: 'above' | 'below', sticky: boolean): void {
     this.hide(false);
     const box = this.boundsOf(target);
-    const { title, body, link, w, h } = this.measure(content);
+    const { title, body, note, link, w, h } = this.measure(content);
     const fit = placeBubble({ target: box, w, h, bounds: this.bounds(), arrow: ARROW, prefer, avoid: this.avoid() });
     const g = new Graphics();
     const bodyY = fit.above ? -fit.tail - h : fit.tail;
@@ -98,7 +102,13 @@ export class HintBubble implements InfoView {
     }
     body.position.set(-fit.tailX + w / 2, ty + body.height / 2);
     view.addChild(body);
-    if (link && content.link) view.addChild(this.linkRow(link, content.link.run, w, -fit.tailX + w / 2, ty + body.height + LINK_GAP + LINK_H / 2));
+    ty += body.height;
+    if (note) {
+      note.position.set(-fit.tailX + w / 2, ty + NOTE_GAP + note.height / 2);
+      view.addChild(note);
+      ty += NOTE_GAP + note.height;
+    }
+    if (link && content.link) view.addChild(this.linkRow(link, content.link.run, w, -fit.tailX + w / 2, ty + LINK_GAP + LINK_H / 2));
     // A bubble the player asked for is theirs to dismiss: a tap on it closes it and goes no further.
     if (sticky) {
       view.eventMode = 'none';

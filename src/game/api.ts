@@ -43,9 +43,10 @@ export const RELIC_IDS = [
   // common
   'yarn_ball', 'glitter_ball', 'mouse_toy', 'cardboard_box', 'bell_collar', 'fishing_rod', 'scratcher', 'feather_wand',
   // rare
-  'cat_tower', 'kneading_cushion', 'batteries', 'snack_stick', 'tuna_cans', 'window_perch', 'glass_marble', 'nap_blanket',
+  'cat_tower', 'kneading_cushion', 'batteries', 'snack_stick', 'tuna_cans', 'window_perch', 'glass_marble', 'nap_blanket', 'roomy_bed', 'retirement',
   // epic
   'cat_tunnel', 'heating_pad', 'twin_bells', 'silvervine', 'auto_feeder', 'sardine_crate', 'purr_pillow', 'lucky_coin',
+  'quest_warrior', 'quest_ranger', 'quest_mage', 'quest_trickster', 'purebred_ribbon',
   // legendary
   'sunny_spot', 'nine_lives', 'shooting_star', 'golden_catnip', 'royal_crown', 'hourglass',
 ] as const;
@@ -199,7 +200,7 @@ export interface ClassDef {
   nameKey: string;
   roleKey: string;
   /** Bonus description for synergy tiers 1..3 in the current language (the numbers of the step; tier 3's ability is `specialText`). */
-  tierText(tier: 1 | 2 | 3): string;
+  tierText(tier: 1 | 2 | 3, scale?: number): string;
   /** i18n key of the name of the ability the third synergy step adds, and its sentence with the real numbers. */
   specialNameKey: string;
   specialText(): string;
@@ -242,6 +243,12 @@ export interface BattleInit {
    * reroll) instead of the free reroll; the paid reroll gives each card one more swap. The app sets it; a saved run keeps its value.
    */
   startPick?: boolean;
+  /**
+   * A resumed run whose paid reroll was bought after its last save (the app died before the next wave started): the next toy pick that can
+   * take it gets it without a payment, a swap more on every card or, without card swaps, one free reroll. Ignored when the save already
+   * holds the paid reroll. The app sets it on a resume only.
+   */
+  prepaidReroll?: boolean;
 }
 
 /** Opaque wave-start save produced by `snapshot()` and accepted by `createBattle(init, snapshot)`. */
@@ -594,6 +601,11 @@ export interface SpWantedData {
   amount: number;
   /** Bite only: this shot emptied the target's pool, so the "case closed" stamp goes on its name tag. */
   closed: boolean;
+  /**
+   * 0 for a plain cast; with the form "Duel, Meow!" (the rangers' class quest) the seconds the duel with `targetUid` lasts, from this cast
+   * (it ends early with a `duelEnd`). Its normal attacks are `attack` events of `SpCastEvent.unit` aimed at `targetUid`.
+   */
+  duel: number;
 }
 
 // ── Step 2: the payloads of the eight skills built after the first four ──
@@ -633,6 +645,15 @@ export interface SpCutData {
    * stood at the cast; the line follows the enemy (read its public state by `uid`). Two samurai may name the same enemy: draw one line.
    */
   marks: SpCutMark[];
+  /**
+   * Already Cut. For Real! (the warriors' class quest): the lines went to the most wounded enemies first, and the ones this cast already cut
+   * (`executed`) are dead before this event is sent (their `hit`s and `enemyDie`s came first). `marks` holds only the lines still to open.
+   */
+  form: boolean;
+  /** How many times each wound bursts: 1 for the plain cut, `form.bursts` with the form (the first is the opening at `at + fuse`, the rest are `cutBurst`s). */
+  bursts: number;
+  /** The plain enemies the lines executed at the cast, with their kind and where each stood (`path` is its road coordinate; empty without the form). They are gone from the public enemy list. */
+  executed: Array<SpCutMark & { id: EnemyId; path: number }>;
 }
 
 /**
@@ -754,6 +775,17 @@ export interface SpKnockData {
    * the picture's time: the view keeps the ice sticker on the shards' enemies and queues their numbers until the shard lands.
    */
   shards: SpKnockShard[];
+  /**
+   * 0 for a plain cast; with Tap, Tap, Fridge Drop! (the mages' class quest) the beat's number, 1 at the cast and 2, 3 later from the
+   * delayed list (each its own `spCast`, `first` false after the first). Only the last beat (the cupboard) spends the chill.
+   */
+  fall: number;
+  /**
+   * Absent for a plain cast. 'cup': a small cup falls on the one enemy in `shards` (`radius` 0, the chill is kept). 'cupboard': the big crash
+   * over every chilled enemy of the path (`shards` lists them all in skill order, `radius` 0, `impactX`, `impactY` the first one's place); each
+   * shard's chill is spent in this tick like a plain cast's.
+   */
+  part?: 'cup' | 'cupboard';
 }
 
 /**
@@ -836,6 +868,12 @@ export interface SpFishData {
   }) | null;
   /** The weakest ordinary enemies, in the order the flasks fly (4 with a big flask, 5 without; fewer if the field has fewer to give). */
   small: SpFishTarget[];
+  /**
+   * Popcorn Flasks (the form): the enemies the small flasks turn into fish that pop `popSeconds` later, instead of leaving at once (`small` is
+   * empty then). Each has its `status` (kind 'fish') after the cast; its end is the event `fishPop`.
+   */
+  pop: SpFishTarget[];
+  popSeconds: number;
 }
 
 /** The six kinds of a capsule, in the order the odds row rolls them: the colour of the capsule is its kind. */
@@ -903,6 +941,16 @@ export interface SpCastCommon {
 
 /** A skill was cast: `skill` tells which, `data` is its payload. */
 export type SpCastEvent = SpCastCommon & SpPayload;
+
+/** `BattleApi.questProgress`: `count` stops at `goal`. */
+export interface QuestProgress {
+  relic: RelicId;
+  /** The King the quest brings, whose kind's skill changes. */
+  unit: UnitId;
+  count: number;
+  goal: number;
+  done: boolean;
+}
 
 export interface BattleEvents {
   /** A skill was cast: the gauge went back to 0 (see `SpCastEvent`). */
@@ -989,6 +1037,12 @@ export interface BattleEvents {
    * it can give (0.12, all gunners together).
    */
   bite: { unit: UnitState; enemy: EnemyState; amount: number; share: number; taken: number; pool: number; killed: boolean };
+  /**
+   * The gunner's duel (`SpWantedData.duel`) with enemy `enemyUid` is over, in the tick after its cause: `time` (it ran its seconds), `dead`
+   * (the enemy died or left the field) or `wave` (the wave ended). A gunner that left the board (sold, merged, molted) sends none: a scene
+   * watches for it. Never emitted for a battle without the form.
+   */
+  duelEnd: { unit: UnitState; enemyUid: number; reason: 'time' | 'dead' | 'wave' };
   // ── Step 2: follow-up events of the eight skills built after the first four (the cast itself is `spCast`): cut, clones, cloud, meteor, fish,
   // capsule. The frost queen's knock and the bard's jam need none: everything they do is in their cast.
   /**
@@ -998,7 +1052,13 @@ export interface BattleEvents {
    * enemy's line moves to a near one, or goes out). `unit` may have been sold: the cut opens anyway. `at` = the cast's time; `cutId` is the
    * `SpCutData.cutId` of the cast the lines belong to (pair them by it, not by `at`).
    */
-  cutOpen: { cutId: number; unit: UnitState; at: number; lines: SpCutLine[] };
+  cutOpen: { cutId: number; unit: UnitState; at: number; bursts: number; lines: SpCutLine[] };
+  /**
+   * Already Cut. For Real! (the form): a wound bursts again. `burst` counts from 2 (the first burst is the `cutOpen`), `bursts` is the total
+   * of the cast. `hits` are the enemies still alive that the burst cuts (those that died or left are skipped), where each stands now; the
+   * burst's `hit`s follow this event in the same tick. Sent also with an empty `hits`, so a scene can close the cast.
+   */
+  cutBurst: { cutId: number; unit: UnitState; burst: number; bursts: number; hits: SpCutMark[] };
   /**
    * A clone of `unit` (the ninja; `CloneState.index` `index`) threw its shuriken along with the ninja's volley, aimed at `targetUid` (an
    * enemy the ninja is not aiming at). Emitted in the tick of the volley, after the ninja's own `attack` events. `projectile` is the
@@ -1057,6 +1117,11 @@ export interface BattleEvents {
    */
   fishEnd: { enemy: EnemyState; lock: number };
   /**
+   * A popcorn fish pops (Popcorn Flasks, `SpFishData.pop`): the plain fish at (`x`, `y`) is about to leave the field (its `enemyDie`, `transmuted`,
+   * follows at once) and `next`, when there is one, is where the new small flask flies; `next`'s own `status` (kind 'fish', `seconds`) comes after.
+   */
+  fishPop: { x: number; y: number; next: { uid: number; x: number; y: number } | null; seconds: number };
+  /**
    * A lucky cat's capsule opens (`SpCapsuleData.openDelay` after the cast; the small capsule of a `more` capsule `moreDelay` after that, `small`
    * true). `kind` is what the capsule was promised to be (its colour and mark are `SP_ROWS.capsule.marks[kind]`), `result` what it did, decided
    * at this very moment. (`x`, `y`) is the opening spot: the lucky cat's tile centre when it cast (the cat may have moved or been sold since).
@@ -1107,6 +1172,11 @@ export interface BattleEvents {
    */
   relicOffer: { options: RelicId[]; freeRerolls: number; picksLeft: number; source?: 'capsule' | 'start' };
   relicGain: { relic: RelicId };
+  /**
+   * A class quest reached its goal (sim/quests.ts): from now on the cats of kind `unit` cast the other form of their skill, and one of
+   * them is owed to the board. It comes with a `summon` (source 'relic') at the start of the next tick with a free cell.
+   */
+  questDone: { relic: RelicId; unit: UnitId };
 
   fish: { total: number; delta: number; reason: CurrencyReason; x?: number; y?: number };
   purr: { total: number; delta: number; reason: CurrencyReason; x?: number; y?: number };
@@ -1197,7 +1267,11 @@ export interface BattleApi {
   setLaser(x: number, y: number): Fail | null;
   /** End a normal wave early for bonus fish. */
   callNextWave(): Fail | null;
-  pickRelic(index: number): Fail | null;
+  /**
+   * Take the card `index` of the toy pick. The purebred ribbon needs `opts.cls`, one of `ribbonChoices()`; without it the pick is refused
+   * ('not_available'). Retirement closes the pick whatever picks it had left.
+   */
+  pickRelic(index: number, opts?: { cls?: ClassId }): Fail | null;
   /** `paid` = the player paid (ad or gems) for it; allowed once per run. With `BattleInit.startPick` only the paid one is left, and it gives every card one more swap instead of new cards. */
   rerollRelics(paid: boolean): Fail | null;
   /** Swap the card at `index` of the toy pick for another toy of its rarity; spends one of its swaps (`pending.swaps`). */
@@ -1216,6 +1290,23 @@ export interface BattleApi {
   pity(): PityInfo;
   /** Paid summons made toward the next pick-1-of-3 / how many are needed (0/0 when disabled). */
   summonOfferProgress(): { count: number; every: number };
+  /** The class quest of the held quest toy (the first in `CLASS_QUESTS` order if a debug run holds several), or null without one. */
+  questProgress(): QuestProgress | null;
+  /** The class the purebred ribbon is tied to, or null without the toy: its synergy numbers are x1.5 (`synergyScale`), every other class's synergy is off. */
+  ribbonClass(): ClassId | null;
+  /** The classes the ribbon can be tied to (the run's allowed ones: the daily's "no rangers" rule leaves three). */
+  ribbonChoices(): ClassId[];
+  /**
+   * What the numbers of a class's synergy steps are multiplied by now: 1 as printed, 1.5 for the ribbon's class (times the golden catnip's step),
+   * 0 for a class the ribbon switched off. `synergyTier` of such a class is 0 and its third step's ability is off too.
+   */
+  synergyScale(classId: ClassId): number;
+  /** The roomy bed's damage bonus every cat has now (0.04 per empty tile, at most 12 tiles: 0.48), 0 without the toy. */
+  roomyBedBonus(): number;
+  /** True once retirement was picked: no toy offer appears from then on. */
+  retired(): boolean;
+  /** True when cats of this kind cast the other form of their skill (their class quest is done; rules §13, sim/quests.ts). */
+  skillForm(id: UnitId): boolean;
   /** Number of different unit types of the class on the board that count toward its synergy (ranks 2 to 5; the kitten does not). */
   classDistinct(classId: ClassId): number;
   /** Which of the class's five rarities are present on the board (index = rarity order). */

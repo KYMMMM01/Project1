@@ -529,6 +529,113 @@ describe('the gunner\'s scene: a poster slaps on, a cork goes through it', () =>
     }
     expect(counts[0]).toBeLessThan(counts[1] as number);
   });
+
+  // ── Duel, Meow!: the form's picture, which lasts the whole duel ──
+
+  const duels = (r: Rig): { duels: number; leaving: number } => (r.scene as unknown as { liveDuels(): { duels: number; leaving: number } }).liveDuels();
+  const withBoard = (r: Rig, unit: UnitState | null): void => {
+    (r.battle as unknown as { units: Array<UnitState | null> }).units = Array.from({ length: 25 }, (_, i) => (i === cat.cell ? unit : null));
+  };
+  const castDuel = (r: Rig, e: EnemyState, seconds = 5): void => cast(r, e, { duel: seconds } as never);
+  const shot = (r: Rig, e: EnemyState): void => r.battle.events.emit('attack', { unit: cat, targetUid: e.uid, tx: e.x, ty: e.y, projectile: null });
+  const run = (r: Rig, seconds: number): void => {
+    for (let t = 0; t < seconds; t += 1 / 60) frame(r, 1 / 60, 1 / 60);
+  };
+
+  it('a duel puts a poster and a thread on the duel enemy for as long as it lasts, and a pop at the muzzle for every shot', () => {
+    const r = rig();
+    withBoard(r, cat);
+    const boss = foe(5, 'boss_blender', 200, 45, 940);
+    r.battle.enemies.push(boss);
+    castDuel(r, boss);
+    expect(duels(r)).toEqual({ duels: 1, leaving: 0 });
+    const before = r.fx.ps.burst.mock.calls.length;
+    shot(r, boss);
+    // A puff and sparks at the muzzle at once; the paper scraps wait for the shot to land.
+    expect(r.fx.ps.burst.mock.calls.length).toBe(before + 2);
+    run(r, 0.2);
+    expect(r.fx.ps.burst.mock.calls.length).toBeGreaterThan(before + 2);
+    // Another gunner's shot, or a shot at another enemy, is not this duel's.
+    const n = r.fx.ps.burst.mock.calls.length;
+    r.battle.events.emit('attack', { unit: { uid: 9 } as unknown as UnitState, targetUid: 5, tx: 0, ty: 0, projectile: null });
+    r.battle.events.emit('attack', { unit: cat, targetUid: 77, tx: 0, ty: 0, projectile: null });
+    expect(r.fx.ps.burst.mock.calls.length).toBe(n);
+    run(r, 3);
+    expect(duels(r).duels).toBe(1);
+    expect(r.front.children.some((c) => c.visible)).toBe(true);
+  });
+
+  it('the shots are not all the same size: the puffs come in three sizes that do not repeat at once', () => {
+    const r = rig();
+    withBoard(r, cat);
+    const boss = foe(5, 'boss_blender', 200, 45, 940);
+    r.battle.enemies.push(boss);
+    castDuel(r, boss);
+    const sizes: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      r.fx.ps.burst.mockClear();
+      shot(r, boss);
+      sizes.push((r.fx.ps.burst.mock.calls[0]?.[3] as { scale: number }).scale);
+    }
+    expect(new Set(sizes.map((x) => x.toFixed(3))).size).toBeGreaterThanOrEqual(4);
+  });
+
+  it('ends cleanly: the sim\'s duelEnd, the time running out, or the gunner leaving the board each take the picture away', () => {
+    for (const how of ['event', 'time', 'sold'] as const) {
+      const r = rig();
+      withBoard(r, cat);
+      const boss = foe(5, 'boss_blender', 200, 45, 940);
+      r.battle.enemies.push(boss);
+      castDuel(r, boss, 2);
+      run(r, 0.5);
+      expect(duels(r).duels).toBe(1);
+      if (how === 'event') r.battle.events.emit('duelEnd', { unit: cat, enemyUid: 5, reason: 'dead' });
+      if (how === 'sold') withBoard(r, null);
+      if (how === 'time') run(r, 1.7);
+      run(r, 0.05);
+      expect(duels(r).leaving).toBe(1);
+      run(r, 0.7);
+      expect(duels(r)).toEqual({ duels: 0, leaving: 0 });
+      for (const c of r.front.children) expect(c.visible).toBe(false);
+      // A shot that comes after the end (a cork already in the air) pops nothing.
+      const n = r.fx.ps.burst.mock.calls.length;
+      shot(r, boss);
+      expect(r.fx.ps.burst.mock.calls.length).toBe(n);
+    }
+  });
+
+  it('keeps at most three duels at once, clears with the scene and lets go of the battle\'s events when it is destroyed', () => {
+    const r = rig();
+    withBoard(r, cat);
+    for (let i = 0; i < 5; i++) {
+      const boss = foe(10 + i, 'boss_blender', 200, 45, 940);
+      r.battle.enemies.push(boss);
+      r.scene.cast({ unit: { uid: 20 + i, id: 'r_gunner', cell: cat.cell }, first: false, x: 360, y: 330, skill: 'wanted', data: { mode: 'bite', targetUid: boss.uid, x: 200, y: 45, share: 0.06, taken: 0.06, pool: 0.18, amount: 60, closed: false, duel: 5 } } as unknown as Parameters<Rig['scene']['cast']>[0]);
+    }
+    expect(duels(r).duels).toBe(3);
+    r.scene.clear();
+    expect(duels(r)).toEqual({ duels: 0, leaving: 0 });
+    r.scene.destroy();
+    expect(r.front.children).toHaveLength(0);
+    expect(() => r.battle.events.emit('duelEnd', { unit: cat, enemyUid: 10, reason: 'time' })).not.toThrow();
+  });
+
+  it('under reduced motion the thread is still there but nothing waves, jolts or flies off', () => {
+    const r = rig();
+    r.stage.reduced = true;
+    withBoard(r, cat);
+    const boss = foe(5, 'boss_blender', 200, 45, 940);
+    r.battle.enemies.push(boss);
+    castDuel(r, boss);
+    run(r, 0.6);
+    const before = r.fx.ps.burst.mock.calls.length;
+    shot(r, boss);
+    run(r, 0.4);
+    // Only the muzzle's puff and sparks: no paper scraps.
+    expect(r.fx.ps.burst.mock.calls.length).toBe(before + 2);
+    expect(duels(r).duels).toBe(1);
+  });
+
 });
 
 // ───────────────────────────── the holstered mark ─────────────────────────────

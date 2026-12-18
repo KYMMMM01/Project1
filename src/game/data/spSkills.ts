@@ -117,6 +117,14 @@ export interface SpWantedRow extends SpRowBase<'wanted'> {
   small: number;
   /** `nextWaveSpecial`: hold fire (gauge full) in the wave before an elite / boss wave. */
   hold: 'nextWaveSpecial' | 'none';
+  /**
+   * Duel, Meow!, the form the rangers' class quest gives (sim/quests.ts): after the cast's own shot the gunner duels with that shot's enemy
+   * for `duration` s. Its normal attacks go only to it (range ignored), come `speed` times as fast and are all critical hits; each one that
+   * lands on an elite or a boss also bites `bite` of its maximum health outside the allowance, from the same pool as the cast's bite, which
+   * the form widens to `pool`. Hand estimates, not yet measured by the bots: 5 s at 3x of a 2 s gunner is about 7 attacks, so about 7 to 8%
+   * on top of the cast's 6%, under the 18% pool.
+   */
+  form: { duration: number; speed: number; bite: number; pool: number };
 }
 
 // ───────────── step 2: the other eight rows (design v2.3, the data appendix; every row is built now) ─────────────
@@ -138,6 +146,15 @@ export interface SpCutRow extends SpRowBase<'cut'> {
   reaim: number;
   /** (text, 3.2) The cast waits for this many enemies in the stretch, or an elite / boss in reach. */
   minEnemies: number;
+  /**
+   * Already Cut. For Real!, the form the warriors' class quest gives (sim/quests.ts): the same stretch and the same number of lines, but they go
+   * to the most wounded enemies first, and at the cast every plain enemy a line lands on whose health is at or under `execute` of its maximum
+   * (a share, 0 to 1) is cut on the spot. The lines left do not open once: each wound BURSTS `bursts` times (the first as the fuse ends, then
+   * every `burstGap` s), `burstPower` D each. A single opening was only the plain cut with a different aim; bursting again and again is a
+   * different skill (the owner's review, 2026-12-16). 3 x 0.6 = 1.8 D in all against the plain 1.4 D, so a full-health wave still gets more
+   * than the plain cut, spread over 0.6 s. Hand estimates, not yet measured by the bots.
+   */
+  form: { execute: number; bursts: number; burstGap: number; burstPower: number };
 }
 
 /** Surprise Clones: pale clones stand on empty tiles and throw one shuriken along with each of the ninja's volleys. */
@@ -194,6 +211,18 @@ export interface SpKnockRow extends SpRowBase<'knock'> {
   frozen: number;
   /** The cast waits for this many chilled enemies in reach. */
   minChilled: number;
+  /**
+   * Tap, Tap, Fridge Drop! (the last beat, the fridge, was a cupboard; same rules), the form the mages' class quest gives (sim/quests.ts): three beats `gap` s apart. Beats 1 and 2 drop a cup on
+   * one chilled enemy each (the least health first, a different one the second time), `cup` x D, keeping its chill; beat 3 is the cupboard:
+   * it hits EVERY chilled enemy on the path, `crash` x the plain damage of its kind (`slowed` / `frozen`), and spends the chill. Casts with
+   * `minChilled` in reach. Hand estimates, not measured by the bots: `crash` 1.2 keeps the cupboard alone above a plain cast on any crowd
+   * the plain 260 px circle covers, and the two cups are a bonus the plain skill has no counterpart for.
+   * The fridge lands on the biggest crowd and bursts into ice: every enemy within `blast` px of it freezes for `freeze` s (the normal
+   * freeze: bosses immune, elites shorter, a thaw's immunity window holds). Asked by the owner on 2026-12-16; 150 px and 1.5 s are hand estimates.
+   * The burst comes `land` s after the beat: the fridge's fall in the picture (view/director/sp/knock.ts reads this cell), so nobody is
+   * frozen before it hits.
+   */
+  form: { gap: number; cup: number; crash: number; minChilled: number; blast: number; freeze: number; land: number };
 }
 
 /** Meteor Drop: a warning circle, a meteor, two rings of damage and a burning crater. */
@@ -240,6 +269,13 @@ export interface SpFishRow extends SpRowBase<'fish'> {
   fishSpeed: number;
   fishTime: { boss: number; elite: number };
   fishLock: { boss: number; elite: number };
+  /**
+   * Popcorn Flasks, the form the tricksters' class quest gives (sim/quests.ts; recast on kill, as Sylas in TFT): `flasks` small flasks fly
+   * instead of the base count; a plain enemy one of them turns into a fish pops `pop` seconds later (it dies, credited to the alchemist,
+   * paying `bounty` times its fish) and a new small flask springs from it to the nearest weak plain enemy that is not a fish yet. A chain
+   * is at most `chain` pops per cast, shared out evenly among the `flasks` first fish (`chain` should be a multiple of `flasks`; a rest is dropped). The big flask is the base's. All hand estimates, not measured.
+   */
+  form: { flasks: number; pop: number; chain: number; bounty: number };
   /** The big flask needs this many cats that can hit the elite or boss (the alchemist among them). */
   reachMin: number;
   /** Without a big flask the cast waits for this many small targets. */
@@ -340,6 +376,7 @@ export const SP_ROWS: SpRows = {
   cut: {
     id: 'cut', unit: 'w_samurai', rank: 4, cooldown: 20, nameKey: 'sp.cut.name',
     half: 225, max: 10, fuse: 1.2, power: 1.4, reaim: 150, minEnemies: 2,
+    form: { execute: 0.35, bursts: 3, burstGap: 0.3, burstPower: 0.6 },
     built: true, // cut
   },
   charge: {
@@ -356,6 +393,7 @@ export const SP_ROWS: SpRows = {
   wanted: {
     id: 'wanted', unit: 'r_gunner', rank: 4, cooldown: 24, nameKey: 'sp.wanted.name',
     bite: 0.06, pool: 0.12, ignoreCap: true, ignoreDefence: true, small: 0.2, hold: 'nextWaveSpecial',
+    form: { duration: 5, speed: 3, bite: 0.01, pool: 0.18 },
     built: true, // wanted
   },
   lap: {
@@ -371,6 +409,7 @@ export const SP_ROWS: SpRows = {
   knock: {
     id: 'knock', unit: 'm_frost', rank: 4, cooldown: 20, nameKey: 'sp.knock.name',
     radius: 260, knot: 130, slowed: 3.0, frozen: 5.0, minChilled: 2,
+    form: { gap: 0.5, cup: 0.6, crash: 1.2, minChilled: 1, blast: 150, freeze: 1.5, land: 0.44 },
     built: true, // knock
   },
   meteor: {
@@ -388,6 +427,9 @@ export const SP_ROWS: SpRows = {
     id: 'fish', unit: 't_alch', rank: 4, cooldown: 24, nameKey: 'sp.fish.name',
     flasks: 5, big: 1, smallTargets: { withBig: 4, withoutBig: 5 }, maxHp: 0.6, bounty: 2, fishSpeed: 0.25,
     fishTime: { boss: 4, elite: 2.5 }, fishLock: { boss: 8, elite: 5 }, reachMin: 3, minTargets: 2, inReachOnly: true,
+    // Hand estimates, not measured. Owner (2026-12-16): turn more enemies into fish. 6 small flasks (the base throws 4 beside a big one, 5 alone,
+    // so the form is never below it) and 12 pops a cast (2 per first fish) instead of 2 flasks and 6 pops.
+    form: { flasks: 6, pop: 1.2, chain: 12, bounty: 2 },
     built: true, // fish: `sim/sp/fish.ts`
   },
   capsule: {

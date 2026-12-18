@@ -77,6 +77,8 @@ export const RELIC_RARITY: Record<RelicId, Exclude<RarityId, 'mythic'>> = {
   window_perch: 'rare',
   glass_marble: 'rare',
   nap_blanket: 'rare',
+  roomy_bed: 'rare',
+  retirement: 'rare',
   cat_tunnel: 'epic',
   heating_pad: 'epic',
   twin_bells: 'epic',
@@ -91,6 +93,11 @@ export const RELIC_RARITY: Record<RelicId, Exclude<RarityId, 'mythic'>> = {
   golden_catnip: 'legendary',
   royal_crown: 'legendary',
   hourglass: 'legendary',
+  quest_warrior: 'epic',
+  quest_ranger: 'epic',
+  quest_mage: 'epic',
+  quest_trickster: 'epic',
+  purebred_ribbon: 'epic',
 };
 
 export interface ChapterInfo {

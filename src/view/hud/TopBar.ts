@@ -3,10 +3,11 @@
  * preview cards and the owned toys. Everything except the countdown and the overflow timer is driven
  * by simulation events.
  */
-import { Container, Rectangle, type FederatedPointerEvent, type Text } from 'pixi.js';
+import { Container, Graphics, Rectangle, type FederatedPointerEvent, type Text } from 'pixi.js';
 import { t } from '@/core/i18n';
 import { Ease, type Tween } from '@/core/tween';
-import { enemyDef, relicDef, type EnemyId, type RelicId } from '@/game';
+import { classDef, enemyDef, relicDef, unitClass, type EnemyId, type RelicId } from '@/game';
+import { CLASS_HUE } from '@/fx/palette';
 import { motionSeconds } from '@/fx';
 import { TOY_FLIGHT } from '@/view/timing';
 import {
@@ -39,6 +40,8 @@ const PREVIEW_LEAVE = 0.12;
 
 /** Touch targets are at least 88 tall, so a row is one target and the tap picks the icon nearest to the finger. */
 const STRIP_H = 88;
+/** The class quest's progress bar under its toy on the shelf. */
+const QUEST_BAR_H = 5;
 /** Pitch of the cards, and what a tap on the row is measured against. */
 const CARD_PITCH = CARD_W + CARD_GAP;
 
@@ -66,6 +69,10 @@ export class TopBar {
   private toySlots: Slot[] = [];
   private previewIds: EnemyId[] = [];
   private toyIds: RelicId[] = [];
+  /** The class quest's bar under its toy on the shelf, and the share it last drew (-1: draw again). */
+  private questBar: Graphics | null = null;
+  private questDrawn = -1;
+  private questDirty = true;
   private rects: TopRects;
   private steps: readonly number[] = [1, 2];
   private gaugeDirty = true;
@@ -124,7 +131,13 @@ export class TopBar {
     });
     const e = b.events;
     env.on(e, 'enemySpawn', () => (this.gaugeDirty = true));
-    env.on(e, 'enemyDie', () => (this.gaugeDirty = true));
+    env.on(e, 'enemyDie', () => {
+      this.gaugeDirty = true;
+      this.questDirty = true;
+    });
+    // A class quest counts kills and casts: its bar is drawn again after either (and when it is done).
+    env.on(e, 'spCast', () => (this.questDirty = true));
+    env.on(e, 'questDone', () => (this.questDirty = true));
     env.on(e, 'rescued', () => (this.gaugeDirty = true));
     env.on(e, 'revive', () => (this.gaugeDirty = true));
     env.on(e, 'danger', () => (this.gaugeDirty = true));
@@ -367,7 +380,31 @@ export class TopBar {
     if (!id || !box) return;
     this.env.hints.used('toys');
     const def = relicDef(id);
-    info.tap(`toy:${id}`, box, { title: t(def.nameKey), text: def.descText() });
+    const q = this.env.battle.questProgress();
+    const progress = q && q.relic === id ? `\n${q.done ? t('hud.toy.questDone') : t('hud.toy.quest', { n: q.count, goal: q.goal })}` : '';
+    const bed = id === 'roomy_bed' ? { note: t('hud.toy.bed', { n: Math.round(this.env.battle.roomyBedBonus() * 100) }) } : {};
+    info.tap(`toy:${id}`, box, { title: t(def.nameKey), text: def.descText() + progress + this.stateNote(id), ...bed });
+  }
+
+  /** What a toy's tap bubble says about the run's own state in its text: the class the purebred ribbon is tied to (the roomy bed's bonus is the bubble's own green line). */
+  private stateNote(id: RelicId): string {
+    const b = this.env.battle;
+    const cls = id === 'purebred_ribbon' ? b.ribbonClass() : null;
+    return cls ? `\n${t('hud.toy.ribbon', { name: t(classDef(cls).nameKey) })}` : '';
+  }
+
+  /** The class quest's bar: how far along the quest is, under its toy (the class's colour; full once done). */
+  private refreshQuestBar(): void {
+    const bar = this.questBar;
+    const q = this.env.battle.questProgress();
+    if (!bar || !q) return;
+    const share = q.done ? 1 : Math.min(1, q.count / q.goal);
+    if (share === this.questDrawn) return;
+    this.questDrawn = share;
+    const w = TOY_SIZE - 6;
+    bar.clear();
+    bar.roundRect(-w / 2 - 1, -1, w + 2, QUEST_BAR_H + 2, 3).fill({ color: 0x3a2a1e, alpha: 0.75 });
+    if (share > 0) bar.roundRect(-w / 2, 0, w * share, QUEST_BAR_H, 2).fill(q.done ? 0xffd34d : CLASS_HUE[unitClass(q.unit)]);
   }
 
   private showEnemy(target: Container, id: EnemyId): void {
@@ -382,6 +419,9 @@ export class TopBar {
       s.box.destroy({ children: true });
     }
     this.toySlots = [];
+    this.questBar = null;
+    this.questDrawn = -1;
+    const quest = this.env.battle.questProgress()?.relic;
     const relics = this.env.battle.relics;
     const { icons, more } = toysShown(relics.length);
     this.toyIds = relics.slice(0, icons);
@@ -390,6 +430,11 @@ export class TopBar {
       const box = new Container();
       box.position.set(toyCentre(this.rects, i), this.rects.midY);
       box.addChild(relicIcon(id, TOY_SIZE, def.rarity));
+      if (id === quest) {
+        this.questBar = new Graphics();
+        this.questBar.position.set(0, TOY_SIZE / 2 + 3);
+        box.addChild(this.questBar);
+      }
       this.toyLayer.addChild(box);
       const slotEntry: Slot = { box };
       this.toySlots.push(slotEntry);
@@ -402,6 +447,7 @@ export class TopBar {
       this.more.text = `+${more}`;
       this.more.position.set(toyCentre(this.rects, icons), this.rects.midY);
     }
+    this.refreshQuestBar();
   }
 
   /** The toy appears when the card's icon (flown from the choice screen) would land. */
@@ -449,6 +495,10 @@ export class TopBar {
     if (this.previewDirty) {
       this.previewDirty = false;
       this.refreshPreview();
+    }
+    if (this.questDirty) {
+      this.questDirty = false;
+      this.refreshQuestBar();
     }
     this.updateOverflow();
     if (this.gaugeDirty && !this.overflowing) {

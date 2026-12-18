@@ -637,7 +637,7 @@ const fishCast = (big: { uid: number; x: number; y: number; boss: boolean; secon
     x: 360,
     y: 138,
     skill: 'fish',
-    data: { big: big ? { ...big, cats: 3 } : null, small: small.map((uid) => ({ uid, x: 150 + uid * 20, y: 45 })) },
+    data: { big: big ? { ...big, cats: 3 } : null, small: small.map((uid) => ({ uid, x: 150 + uid * 20, y: 45 })), pop: [], popSeconds: 0 },
   }) as unknown as FishCast;
 
 interface FishLive {
@@ -975,7 +975,7 @@ describe('the alchemist\'s scene', () => {
     expect(chip.x).toBeGreaterThan(x0);
   });
 
-  it('reuses its pieces: forty casts never make more than ten flasks and four fish', () => {
+  it('reuses its pieces: forty casts never make more than fourteen flasks and eight fish', () => {
     const w = fishWorld();
     for (let i = 0; i < 40; i++) {
       w.sim();
@@ -983,9 +983,9 @@ describe('the alchemist\'s scene', () => {
       w.r.run(w.scene as never, 0.1);
     }
     const flasks = w.r.front.children.filter((c) => c instanceof Sprite);
-    expect(flasks.length).toBeLessThanOrEqual(10);
-    expect(w.r.enemies.children.length).toBeLessThanOrEqual(10);
-    expect(w.live().fish.length).toBeLessThanOrEqual(4);
+    expect(flasks.length).toBeLessThanOrEqual(14);
+    expect(w.r.enemies.children.length).toBeLessThanOrEqual(14);
+    expect(w.live().fish.length).toBeLessThanOrEqual(8);
     w.scene.clear();
     expect(w.live().fish).toEqual([]);
   });
@@ -1025,7 +1025,7 @@ describe('the alchemist\'s scene', () => {
     w.r.run(w.scene as never, 0.6);
     const before = w.r.removed;
     w.scene.destroy();
-    expect(w.r.removed - before).toBe(3);
+    expect(w.r.removed - before).toBe(4);
     expect(visibleOf(view)).toBe(true);
     expect(w.r.front.children.filter((c) => !c.destroyed)).toHaveLength(0);
     expect(w.r.enemies.children.filter((c) => !c.destroyed)).toHaveLength(0);

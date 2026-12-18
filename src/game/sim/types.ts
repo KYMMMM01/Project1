@@ -38,6 +38,11 @@ export interface SimUnit extends UnitState {
   ricochet: number;
   /** A full skill gauge that found nothing to do looks again at this time (0 = at once); reset when the skill casts. */
   spCheckAt: number;
+  /**
+   * The gunner's duel (Wanted form "Duel, Meow!", sim/sp/wanted.ts): its normal attacks go only to `enemy` until `until` (battle time), `speed`
+   * times as fast. `wave` is the wave it began in: a duel never spans a wave start. Null for every other cat and while no duel is on.
+   */
+  duel: { enemy: SimEnemy; until: number; wave: number; speed: number } | null;
   /** True once merged away, sold, molted or awakened. */
   removed: boolean;
 }

@@ -5,6 +5,7 @@ type Listener = () => void;
 interface Pending {
   init: { mode: string; chapter: number; stake: number; seed: number };
   snapshot: { wave: number } | null;
+  paidReroll?: true;
 }
 
 /** Everything flow.ts reaches for, replaced by plain objects: the flow is logic, the scenes and the meta layer are not under test. */
@@ -211,6 +212,17 @@ describe('resuming a saved run keeps the skills setting it began with', () => {
 
   it('does it for every mode a run can be saved in', async () => {
     for (const mode of ['chapter', 'daily', 'endless', 'gold']) expect((await resumedInit({ mode })).sp, mode).toBe(false);
+  });
+
+  it('gives a toy reroll the run paid for back to the battle, and nothing to a run that bought none', async () => {
+    expect((await resumedInit({})).prepaidReroll).toBeUndefined();
+    h.state.runs = 3;
+    h.state.pending = { init: { mode: 'chapter', chapter: 1, stake: 0, seed: 1 }, snapshot: null, paidReroll: true };
+    h.continuePrompt.mockResolvedValue(true);
+    await flow.offerContinue();
+    const make = h.scenes.goto.mock.calls.at(-1)?.[0] as unknown as () => { run: { init: Record<string, unknown> } };
+    expect(make().run.init).toMatchObject({ prepaidReroll: true, seed: 1, sp: false });
+    expect((h.state.pending as { init: Record<string, unknown> } | null)?.init.prepaidReroll).toBeUndefined();
   });
 });
 

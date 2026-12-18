@@ -8,7 +8,7 @@ import { t } from '@/core/i18n';
 import { audio, soundPass } from '@/audio';
 import { CELL_ARRIVE_GAP, CELL_LOOKS, CELL_TOUCHDOWN, awakeningCutIn } from '@/fx';
 import type { ClassId, SummonSource } from '@/game';
-import { classDef, relicDef, unitClass, unitRarityIndex } from '@/game';
+import { classDef, relicDef, unitClass, unitDef, unitRarityIndex } from '@/game';
 import { CELL_COUNT, cellCenterX, cellCenterY } from '@/game/geometry';
 import type { IconName } from '@/ui/icons';
 import { Color, RARITY_ORDER, Rarity } from '@/ui/theme';
@@ -219,9 +219,14 @@ export function mountGrowth(stage: Stage, on: Bus, banners: BannerService, music
     if (e.kind === 'cry') stage.buzz('light');
   });
 
+  // Retirement raises every class in one tick: one chime and one buzz for the lot, the sparkles still go to each class's cats.
+  let classUpAt = -1;
   on('upgrade', (e) => {
-    stage.direct(e.kind === 'class' ? 'upgrade' : 'level_up', 0.7);
-    stage.buzz('light');
+    if (e.kind !== 'class' || classUpAt !== stage.now) {
+      stage.direct(e.kind === 'class' ? 'upgrade' : 'level_up', 0.7);
+      stage.buzz('light');
+    }
+    if (e.kind === 'class') classUpAt = stage.now;
     if (e.kind === 'summon') {
       fx.levelUp(360, 330, { scale: 0.9 });
       return;
@@ -273,6 +278,18 @@ export function mountGrowth(stage: Stage, on: Bus, banners: BannerService, music
   on('relicGain', (e) => {
     stage.direct('relic_pick', 0.8);
     banners.push('caption', 'relic', 1, { title: t('director.relic', { name: t(relicDef(e.relic).nameKey) }), color: GOLD }, 0.9, 0.15, 0.2);
+    // Retirement raises every class at once (the upgrade events come with it): one line says so.
+    if (e.relic === 'retirement') banners.push('caption', 'retire', 1, { title: t('director.retire'), color: GOLD, icon: 'arrow_up' }, 0.9, 0.15, 0.2);
+  });
+
+  // A class quest is done (the King comes at the start of the next tick, with its own summon picture): the toy's name and the new form's.
+  on('questDone', (e) => {
+    const classId = unitClass(e.unit);
+    const skill = unitDef(e.unit).spSkill?.id;
+    stage.direct('relic_pick', 0.8);
+    stage.buzz('light');
+    const title = t('director.quest', { name: t(relicDef(e.relic).nameKey), skill: skill ? t(`sp.${skill}.form.name`) : '' });
+    banners.push('caption', 'quest', 1, { title, color: CLASS_COLOR[classId], icon: CLASS_ICON[classId] }, 0.9, 0.15, 0.2);
   });
 
   on('sell', (e) => {

@@ -160,7 +160,7 @@ try {
     }
     if (/알겠어요|Got it/.test(texts)) { await dismiss(bb); return 'card'; }
     // anything else (a summon pick, a result sheet): the sim's own first choice, then let the sheet go
-    await bb.eval(`(() => { const B = window.__dbg.battle.battle; try { if (B.pending && B.pending.kind === 'summon') B.pickSummon(0); else if (B.pending) B.pickRelic(0); } catch (e) { window.__errors.push('pick ' + e); } return 1; })()`);
+    await bb.eval(`(() => { const B = window.__dbg.battle.battle; try { if (B.pending && B.pending.kind === 'summon') B.pickSummon(0); else if (B.pending) B.pickRelic(0, { cls: B.ribbonChoices()[0] }); } catch (e) { window.__errors.push('pick ' + e); } return 1; })()`);
     await bb.sleep(1500);
     return 'sim';
   };

@@ -102,7 +102,7 @@ const castJam = (): SpCastEvent =>
 const castFish = (): SpCastEvent =>
   ({
     unit: unit(3, 't_alch', 2), first: false, x: 360, y: 138, skill: 'fish',
-    data: { big: { uid: 100, x: 381, y: 45, boss: true, seconds: 4, lock: 8, cats: 3 }, small: [1, 2].map((uid) => ({ uid, x: 150 + uid * 20, y: 45 })) },
+    data: { big: { uid: 100, x: 381, y: 45, boss: true, seconds: 4, lock: 8, cats: 3 }, small: [1, 2].map((uid) => ({ uid, x: 150 + uid * 20, y: 45 })), pop: [], popSeconds: 0 },
   }) as unknown as SpCastEvent;
 
 describe('the bard\'s and the alchemist\'s scenes behind the real dispatcher', () => {

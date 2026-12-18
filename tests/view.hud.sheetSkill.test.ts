@@ -283,6 +283,7 @@ function makeSheet(spOn: boolean, id: UnitId, sp = 0.4): { sheet: SelectionSheet
 function fakeBattle(spOn: boolean, events: SpyEmitter, units: Array<UnitState | null>) {
   return {
     spOn,
+    skillForm: () => false,
     events,
     time: 10,
     units,

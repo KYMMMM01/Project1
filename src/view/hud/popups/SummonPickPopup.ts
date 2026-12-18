@@ -127,7 +127,7 @@ export class SummonPickPopup extends Popup<void> {
         card.addChild(lead, next);
       }
       // With skills on the hold also tells the skill the cat comes with (its name, how often, what it does), after the ability line.
-      this.offs.push(attachTooltip(card, () => ({ title: t(def.nameKey), text: withSkillText(id, def.skillText(), env.battle.spOn) })));
+      this.offs.push(attachTooltip(card, () => ({ title: t(def.nameKey), text: withSkillText(id, def.skillText(), env.battle.spOn, env.battle.skillForm(id)) })));
       c.addChild(card);
       this.cards.push(card);
     });

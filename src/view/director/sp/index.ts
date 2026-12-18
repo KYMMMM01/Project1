@@ -27,7 +27,7 @@ import { unitDef, type SpCastEvent } from '@/game';
 import type { Bus, Stage } from '../stage';
 import { SpIntro } from './intro';
 import { SCENES } from './scenes';
-import { StageRule } from './stageRule';
+import { FormSeries, seriesStep, StageRule } from './stageRule';
 import type { SpEnv, SpScene, SpSceneFactory, SpSkillName } from './types';
 
 type SceneMap = Partial<Record<SpSkillName, SpScene<SpSkillName>>>;
@@ -47,6 +47,7 @@ export function mountSp(stage: Stage, on: Bus): SpStaging | null {
 
   const env: SpEnv = { stage, ctx, battle };
   const rule = new StageRule();
+  const series = new FormSeries();
   const intro = new SpIntro(env);
   const scenes: SceneMap = {};
   /** The scenes in the order they were made: what `update` and `clear` walk. */
@@ -104,9 +105,15 @@ export function mountSp(stage: Stage, on: Bus): SpStaging | null {
     // A skill with no scene (its data is in before its picture is) takes no slot of the stage rule and shows no effect. The first cast of a
     // skill builds its scene, whether or not the stage rule then lets this cast show (the first one always does).
     const scene = sceneFor(e.skill);
-    // Rank 5 casts are always drawn (the owner, 2026-10-18: "수호신 스킬은 항상 그려"), like the first cast of any skill.
-    const show = scene !== undefined && rule.admit(stage.now, e.first || unitDef(e.unit.id).spSkill?.rank === 5);
+    // Rank 5 casts are always drawn (the owner, 2026-10-18: "수호신 스킬은 항상 그려"), like the first cast of any skill. The later falls of
+    // the frost queen's class quest form follow their series' first: drawn (exempt) when it was, never when it lost.
+    const step = seriesStep(e);
+    const show =
+      scene !== undefined &&
+      (step > 1 ? series.follows(e.unit.uid) && rule.admit(stage.now, true) : rule.admit(stage.now, e.first || unitDef(e.unit.id).spSkill?.rank === 5));
+    if (step === 1) series.head(e.unit.uid, show);
     if (e.first) guarded('intro', () => intro.first(e));
+    else guarded('intro', () => intro.formFirst(e));
     if (e.skill === 'wanted') wantedShown = show;
     if (!scene || !show) return;
     const run = (e.data as { runId?: number }).runId;
@@ -134,6 +141,7 @@ export function mountSp(stage: Stage, on: Bus): SpStaging | null {
   const clearScene = (s: SpScene<SpSkillName>): void => guarded('clear', () => s.clear(), s);
   const clear = (): void => {
     runs.clear();
+    series.clear();
     wantedShown = false;
     guarded('intro clear', () => intro.clear());
     for (const s of list) clearScene(s);

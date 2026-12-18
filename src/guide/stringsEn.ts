@@ -190,12 +190,12 @@ export const EN: Record<string, string> = {
   'guide.toys.title': 'Toys',
   'guide.toys.teach': 'Pick a toy. It helps for the whole run.',
   'guide.toys.full':
-    "Before the run starts, and when each stage but the first ends, {options} toys appear and you keep one. Your toys gather in the top row and help for the rest of the run.\nToys have ranks like cats, and the toys of one offer all share a rank. The start offers only toys that change how the run plays, with ranks {start}. After a stage, early stages offer {early}, the middle stages {mid}, the late stages {late}.\nAfter a stage, if the rank drawn has a toy that answers the next stage's enemies, one card is that toy. Tap a toy in the top row to read its effect again.",
+    "Before the run starts, and when each stage but the first ends, {options} toys appear and you keep one. Your toys gather in the top row and help for the rest of the run.\nToys have ranks like cats, and the toys of one offer all share a rank. The start offers only toys that change how the run plays, with ranks {start}. After a stage, early stages offer {early}, the middle stages {mid}, the late stages {late}.\nAfter a stage, if the rank drawn has a toy that answers the next stage's enemies, one card is that toy. Tap a toy in the top row to read its effect again.\nPicking Retirement ends every toy pick left in the run.",
 
   'guide.toy_reroll.title': 'Toy swap',
   'guide.toy_reroll.teach': "Don't like a card? Swap it for another toy.",
   'guide.toy_reroll.full':
-    'Each toy card has a Swap tab under it. It turns that card alone into another toy of the same rank, once per card for free. Butler level {stake} has no free swaps.\nUse the One more each button, watching an ad or paying {gems} gems, to swap every card on screen once more. It works once per run, and not in the daily challenge.',
+    'Each toy card has a Swap tab under it. It turns that card alone into another toy of the same rank, once per card for free. Butler level {stake} has no free swaps.\nUse the One more each button, watching an ad or paying {gems} gems, to swap every card on screen once more. It works once per run, and not in the daily challenge.\nWhen no toy is left to swap in, the Swap tabs are hidden. The King rank start offer is like that.',
 
   'guide.stakes.title': 'Butler levels',
   'guide.stakes.teach': 'Clear a chapter to unlock a harder level.',

@@ -6,7 +6,7 @@ import type { Emitter } from '@/core/events';
 import {
   CLASS_IDS, UNIT_IDS,
   type BattleApi, type BattleEvents, type BattleInit, type BattlePhase, type BattleSnapshot, type ClassId, type DropAction,
-  type EnemyId, type Fail, type HazardState, type LaserState, type OddsRow, type PendingChoice, type PityInfo, type RarityId, type RelicId,
+  type EnemyId, type Fail, type HazardState, type QuestProgress, type LaserState, type OddsRow, type PendingChoice, type PityInfo, type RarityId, type RelicId,
   type RunStats, type SpecialCellId, type UnitId, type WaveKind, type WavePreviewEntry,
 } from '../api';
 import {
@@ -31,7 +31,7 @@ import { actOf, scriptFor, waveEntries, type WaveScript } from '../data/waves';
 import {
   awakenCheck, classOwned, classUpgradeCostOf, cmdAwaken, cmdDrop, cmdMolt, cmdPickSummon, cmdSell, cmdSummon,
   cmdUpgradeClass, cmdUpgradeSummon, dropActionOf, makeUnit, moltCostOf, oddsRows, pityOf, recomputeStats, refresh, sellValueOf,
-  summonCostOf, summonGradeCostOf,
+  summonCostOf, summonGradeCostOf, bedBonusOf, synergyScaleOf,
 } from './board';
 import { updateBoss } from './boss';
 import { cmdSetLaser, refreshLaser, updateLaser, updateProjectiles, updateRelics, updateUnits, updateZones } from './combat';
@@ -47,6 +47,8 @@ import type { LuckTotals } from './odds';
 import type { SnapData } from './snapshot';
 import { updateSpecials } from './specials';
 import { updateSpSkills } from './spSkills';
+import { formOf, giveQuestCats } from './quests';
+import { CLASS_QUESTS, type ClassQuest } from '../data/relics';
 import { runLater, type LaterItem } from './sp/later';
 import type { SpRunner } from './sp/run';
 import type { SpCloud } from './sp/cloud';
@@ -182,6 +184,8 @@ export class Sim implements BattleApi {
   dangerLevel = 0;
   freeRerolls = 0;
   paidRerollUsed = false;
+  /** `BattleInit.prepaidReroll`, until a toy pick takes it (`takePrepaid`). */
+  prepaidReroll = false;
   offerAct = 1;
   tutorialFree = 0;
   readonly tutorialScript: readonly UnitId[] = TUTORIAL_SCRIPT;
@@ -200,8 +204,13 @@ export class Sim implements BattleApi {
   stamp = 0;
   auraCount = 0;
   chefFish = 0;
-  feederAt = 0;
   starAt = 0;
+  /** The class quests (sim/quests.ts), saved: the count of each (`CLASS_QUESTS` order), the bits of those done, of those whose King still waits for a free cell. */
+  readonly questCount: number[] = [0, 0, 0, 0];
+  questDone = 0;
+  questGift = 0;
+  /** The class the purebred ribbon is tied to (index in `CLASS_IDS`), -1 without one; saved. */
+  ribbonCls = -1;
 
   // ── skills (nothing here is saved: a restored run starts with all of it empty) ──
   /** The cats on the board that have a skill, in cell order; rebuilt by `refresh` (board.ts) after every change to the board. */
@@ -324,12 +333,12 @@ export class Sim implements BattleApi {
     this.freeSwaps = this.rules.freeRerolls > 0 ? 1 : 0;
     this.freeRerolls = this.startPick ? 0 : this.rules.freeRerolls;
     this.paidRerollUsed = daily;
+    this.prepaidReroll = init.prepaidReroll === true && !daily;
 
     if (snap) this.restore(snap);
     else if (init.mode === 'tutorial') markSun(this, []);
     else initSun(this);
     rebuildFx(this);
-    this.feederAt = this.time + (this.fx.feederEvery ?? 0);
     this.starAt = this.time + (this.fx.starEvery ?? 0);
     refreshLaser(this);
     this.laser.cooldown = 0;
@@ -380,6 +389,12 @@ export class Sim implements BattleApi {
     this.luck.score = st.luck.score;
     this.luck.mean = st.luck.mean;
     this.luck.variance = st.luck.variance;
+    if (d.ribbon !== undefined) this.ribbonCls = d.ribbon;
+    if (d.quest) {
+      this.questCount.splice(0, this.questCount.length, ...d.quest.count);
+      this.questDone = d.quest.done;
+      this.questGift = d.quest.gift;
+    }
     this.wave = d.wave - 1;
     this.act = actOf(Math.max(1, this.wave));
     this.waveKind = this.scriptOf(Math.max(1, this.wave)).kind;
@@ -456,6 +471,8 @@ export class Sim implements BattleApi {
       recomputeStats(this);
       this.statsDirty = false;
     }
+    // A done class quest's King, at the start of a tick (never inside the passes that walk the board), as soon as a cell is free.
+    if (this.questGift !== 0) giveQuestCats(this);
     if (this.phase === 'prep') {
       if (this.mode === 'tutorial' && this.summonedUnits === 0) return;
       this.prepTime -= TICK;
@@ -528,8 +545,8 @@ export class Sim implements BattleApi {
     return cmdCallNext(this);
   }
 
-  pickRelic(index: number): Fail | null {
-    return cmdPickRelic(this, index);
+  pickRelic(index: number, opts?: { cls?: ClassId }): Fail | null {
+    return cmdPickRelic(this, index, opts?.cls);
   }
 
   rerollRelics(paid: boolean): Fail | null {
@@ -567,6 +584,40 @@ export class Sim implements BattleApi {
 
   pity(): PityInfo {
     return pityOf(this);
+  }
+
+  questProgress(): QuestProgress | null {
+    const held = this.fx.classQuest ?? 0;
+    for (let i = 0; i < CLASS_QUESTS.length; i++) {
+      const q = CLASS_QUESTS[i] as ClassQuest;
+      if ((held & q.bit) === 0) continue;
+      return { relic: q.relic, unit: q.unit, count: Math.min(this.questCount[i] as number, q.goal), goal: q.goal, done: (this.questDone & q.bit) !== 0 };
+    }
+    return null;
+  }
+
+  ribbonClass(): ClassId | null {
+    return this.ribbonCls < 0 ? null : (CLASS_IDS[this.ribbonCls] as ClassId);
+  }
+
+  ribbonChoices(): ClassId[] {
+    return this.allowedClasses.slice();
+  }
+
+  synergyScale(classId: ClassId): number {
+    return synergyScaleOf(this, CLASS_IDS.indexOf(classId));
+  }
+
+  roomyBedBonus(): number {
+    return bedBonusOf(this);
+  }
+
+  retired(): boolean {
+    return (this.fx.retire ?? 0) > 0;
+  }
+
+  skillForm(id: UnitId): boolean {
+    return formOf(this, id);
   }
 
   summonOfferProgress(): { count: number; every: number } {

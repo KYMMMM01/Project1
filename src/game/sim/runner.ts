@@ -2,15 +2,16 @@
  * Plays whole runs with a bot, headlessly, and measures what the balance report needs. Used by the
  * `npm run sim` report and by the tests; the game itself never imports it.
  */
-import type { BattleApi, BattleInit, ClassId, CurrencyReason, RelicId, RunStats, UnitId, UnitState } from '../api';
+import { CLASS_IDS, type BattleApi, type BattleInit, type ClassId, type CurrencyReason, type RelicId, type RunStats, type UnitId, type UnitState } from '../api';
 import { CELL_COUNT, cellCenterX, cellCenterY } from '../geometry';
-import { TICK } from '../data/balance';
+import { CLASS_UPGRADE_COSTS, NEXT_WAVE_DELAY, TICK } from '../data/balance';
 import { enemySpec } from '../data/enemies';
 import { unitSpec } from '../data/units';
 import type { AttackSpec } from '../data/types';
-import { unitRarityIndex } from '../data/roster';
+import { unitClass, unitRarityIndex } from '../data/roster';
 import { createBot, type BotPolicy } from './bots';
 import { createBattle } from './create';
+import { addFish } from './economy';
 import { gainRelic } from './flow';
 import { Sim } from './sim';
 
@@ -73,6 +74,8 @@ export interface RunResult {
   income: Partial<Record<CurrencyReason, number>>;
   /** Purr that came in over the run (spending not counted): acts, elites and bosses, sales, the toys that add to them. */
   purrIn: number;
+  /** Set when `RunOptions.giveUp` fired: what the two class levels would have cost at the levels held then. */
+  giveUp?: { faceAll: number; faceFielded: number; fielded: number };
 }
 
 export interface RunOptions {
@@ -89,7 +92,45 @@ export interface RunOptions {
    * Measuring a toy: hand the run this toy just before `wave` starts (1 or less: before the first wave), as if the bot had picked it at
    * the offer after the previous act. The offers after it skip it, as they would any toy already held. For the balance report only.
    */
-  toy?: { id: RelicId; wave: number };
+  toy?: { id: RelicId; wave: number; /** The purebred ribbon's class. */ cls?: ClassId };
+  /**
+   * Measuring retirement (the `retire` section of the balance report; never set in play): at the stage pick at the end of act `act` the bot
+   * does not choose. Without `fish` the card at index 0 becomes retirement and is taken. With `fish` no toy is taken: that many fish are
+   * granted instead, and the offer pool is emptied so no later pick comes (as retirement empties it). `RunResult.giveUp` records the face value.
+   */
+  giveUp?: { act: number; fish?: number };
+}
+
+/** Fish the next `levels` class upgrades would cost, for the classes `only` names (all four when undefined), at the levels held now. */
+function classLevelsCost(sim: Sim, levels: number, only?: ReadonlySet<ClassId>): number {
+  let sum = 0;
+  CLASS_IDS.forEach((c, ci) => {
+    if (only && !only.has(c)) return;
+    const lv = sim.classLevels[ci] as number;
+    for (let k = lv; k < Math.min(CLASS_UPGRADE_COSTS.length, lv + levels); k++) sum += CLASS_UPGRADE_COSTS[k] as number;
+  });
+  return sum;
+}
+
+/** `RunOptions.giveUp`: true when the stage pick of this act was handled here. */
+function giveUpPick(sim: Sim, result: RunResult, give: NonNullable<RunOptions['giveUp']>): boolean {
+  const p = sim.pending;
+  if (!p || p.kind !== 'relic' || p.source !== 'stage' || sim.offerAct !== give.act) return false;
+  const fielded = new Set<ClassId>();
+  for (const u of sim.units) if (u) fielded.add(unitClass(u.id));
+  result.giveUp = { faceAll: classLevelsCost(sim, 2), faceFielded: classLevelsCost(sim, 2, fielded), fielded: fielded.size };
+  if (give.fish === undefined) {
+    p.options[0] = 'retirement';
+    sim.pickRelic(0);
+    return true;
+  }
+  addFish(sim, give.fish, 'relic');
+  sim.relicPool.length = 0;
+  sim.pending = null;
+  sim.phase = 'wave';
+  sim.stage = 'between';
+  sim.stageTimer = NEXT_WAVE_DELAY;
+  return true;
 }
 
 /** How many enemies an attack typically hurts at once, to turn single-target damage into firepower. */
@@ -178,7 +219,7 @@ export function playRun(init: BattleInit, policy: BotPolicy, options: RunOptions
   });
   let toy = options.toy ?? null;
   if (toy && toy.wave <= 1) {
-    gainRelic(sim, toy.id);
+    gainRelic(sim, toy.id, toy.cls);
     toy = null;
   }
   if (options.tally) {
@@ -204,10 +245,11 @@ export function playRun(init: BattleInit, policy: BotPolicy, options: RunOptions
   let guard = 0;
   for (let tick = 0; tick < maxTicks && b.phase !== 'won' && b.phase !== 'lost'; tick++) {
     if (b.phase === 'choice') {
+      if (options.giveUp && giveUpPick(sim, result, options.giveUp)) continue;
       bot.choose(b);
       if (b.phase === 'choice' && ++guard > 8) {
         if (b.pending?.kind === 'summon') b.pickSummon(0);
-        else b.pickRelic(0);
+        else b.pickRelic(0, { cls: b.ribbonChoices()[0] });
         guard = 0;
       }
       continue;
@@ -215,7 +257,7 @@ export function playRun(init: BattleInit, policy: BotPolicy, options: RunOptions
     guard = 0;
     if (tick % every === 0) {
       if (toy && b.wave === toy.wave - 1 && b.phase === 'wave' && sim.stage === 'between') {
-        gainRelic(sim, toy.id);
+        gainRelic(sim, toy.id, toy.cls);
         toy = null;
       }
       if (b.wave !== lastWave) {

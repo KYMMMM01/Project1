@@ -4,6 +4,7 @@
  * THE KEYS (Korean and English; the game's strings are in `stringsGame.ts`, the guide's in `guide/stringsKo.ts` / `stringsEn.ts`):
  *
  *   sp.<id>.name            the skill's name (already there: the name bubble over the cat, the rank 5 cut-in)
+ *   sp.<id>.form.name|desc  the name and the line of the other form a class quest gives (cut, wanted, knock, fish; `spFormArgs`)
  *   sp.<id>.desc            the skill's ONE line, "what you see happen": every figure is a {placeholder} that `spArgs(id)` fills from the
  *                           skill's own row in `spSkills.ts`, so a number changed in a row changes the text (the passives do the same with `skillArgs`)
  *   sp.label.skill          "스킬" / "Skill": the new thing's label
@@ -67,6 +68,25 @@ const ARGS: { [K in SpSkillId]: (row: SpRows[K]) => SpArgs } = {
   capsule: (r) => ({ fish: r.fish, purr: r.purr, guardian: rankWord(RARITIES.length) }),
 };
 
+/** The skills that have another form (the class quests, data/relics.ts `CLASS_QUESTS`). */
+export type SpFormId = 'cut' | 'wanted' | 'knock' | 'fish';
+const hasFormRow = (id: SpSkillId): id is SpFormId => id === 'cut' || id === 'wanted' || id === 'knock' || id === 'fish';
+
+/** What the line of each other form quotes, from the row's `form` cells (and the plain cells the form keeps). */
+const FORM_ARGS: { [K in SpFormId]: (row: SpRows[K]) => SpArgs } = {
+  cut: (r) => ({
+    execute: pct(r.form.execute), fuse: dec(r.fuse), bursts: r.form.bursts,
+  }),
+  wanted: (r) => ({ duration: dec(r.form.duration), speed: r.form.speed, bite: pct(r.form.bite), pool: pct(r.form.pool) }),
+  knock: (r) => ({ cup: dec(r.form.cup), crash: dec(r.form.crash), minChilled: r.form.minChilled, blast: tilesText(r.form.blast), freeze: dec(r.form.freeze) }),
+  fish: (r) => ({ flasks: r.form.flasks, pop: dec(r.form.pop), chain: r.form.chain }),
+};
+
+/** The arguments of the other form's line (null for a skill with no other form). */
+export function spFormArgs(id: SpSkillId): SpArgs | null {
+  return hasFormRow(id) ? (FORM_ARGS[id] as (row: SpRow) => SpArgs)(SP_ROWS[id]) : null;
+}
+
 /** The arguments of a line, built from the cells of `row` (any row of the shape: a test can hand in a retuned copy). */
 export function spArgsOfRow(row: SpRow): SpArgs {
   return (ARGS[row.id] as (row: SpRow) => SpArgs)(row);
@@ -105,16 +125,17 @@ export interface SpTexts {
   bubble: string;
 }
 
-/** The words of one skill. */
-export function spTexts(id: SpSkillId): SpTexts {
+/** The words of one skill; `form` true for the other form a class quest gave (a skill without one keeps its own words). */
+export function spTexts(id: SpSkillId, form = false): SpTexts {
   const row = SP_ROWS[id];
+  const formArgs = form ? spFormArgs(id) : null;
   const label = t('sp.label.skill');
-  const name = t(row.nameKey);
+  const name = formArgs ? t(`sp.${id}.form.name`) : t(row.nameKey);
   const cooldown = t('sp.cooldown', { s: dec(row.cooldown) });
   const auto = t('sp.auto');
   const meta = `${cooldown} · ${auto}`;
   const head = `${label} · ${name}`;
-  const desc = t(spDescKey(id), spArgsOfRow(row));
+  const desc = formArgs ? t(`sp.${id}.form.desc`, formArgs) : t(spDescKey(id), spArgsOfRow(row));
   return {
     id,
     label,
@@ -129,10 +150,10 @@ export function spTexts(id: SpSkillId): SpTexts {
   };
 }
 
-/** The words of the skill a cat has, or null for a cat with none (or whose skill is not built). */
-export function spTextsOfUnit(unit: UnitId): SpTexts | null {
+/** The words of the skill a cat has, or null for a cat with none (or whose skill is not built). `form`: its class quest's form is on. */
+export function spTextsOfUnit(unit: UnitId, form = false): SpTexts | null {
   const row = spSkillOfUnit(unit);
-  return row ? spTexts(row.id) : null;
+  return row ? spTexts(row.id, form) : null;
 }
 
 /** The first rank (3 = Alley Boss) at which a cat has a skill, from the rows that are built. */

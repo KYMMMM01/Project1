@@ -53,6 +53,10 @@ export interface SnapData {
     damage: number[];
     luck: { score: number; mean: number; variance: number };
   };
+  /** The class quests (`Sim.questCount`, `questDone`, `questGift`); only in the save of a run that holds a quest toy. */
+  quest?: { count: number[]; done: number; gift: number };
+  /** The class (index in `CLASS_IDS`) the purebred ribbon is tied to; only in the save of a run that holds the ribbon. */
+  ribbon?: number;
 }
 
 export function captureSnapshot(s: Sim, wave: number): BattleSnapshot {
@@ -92,6 +96,8 @@ export function captureSnapshot(s: Sim, wave: number): BattleSnapshot {
       luck: { score: s.luck.score, mean: s.luck.mean, variance: s.luck.variance },
     },
   };
+  if (s.fx.classQuest) data.quest = { count: s.questCount.slice(), done: s.questDone, gift: s.questGift };
+  if (s.ribbonCls >= 0) data.ribbon = s.ribbonCls;
   return { simVersion: SIM_VERSION, wave, data: JSON.stringify(data) };
 }
 

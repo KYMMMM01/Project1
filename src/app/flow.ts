@@ -210,7 +210,9 @@ export async function offerContinue(): Promise<void> {
     const resume = await continuePrompt(pending.init.chapter, pending.snapshot?.wave);
     if (resume) {
       await loadBattleImages();
-      const make = battleScene(runConfig(resumeInit(pending.init), pending.snapshot));
+      // A paid reroll bought after the save the run resumes from comes back without a payment (the battle ignores it when the save holds it).
+      const init = pending.paidReroll ? { ...pending.init, prepaidReroll: true } : pending.init;
+      const make = battleScene(runConfig(resumeInit(init), pending.snapshot));
       if (!(await gotoWhenIdle(make, 'iris'))) toast(t('meta.err.unavailable'), 'warning');
       return;
     }

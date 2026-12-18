@@ -1,17 +1,17 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { RELIC_IDS, type EnemyId, type RelicId, type UnitId } from '@/game/api';
-import { AWAKEN_COST, ELITE_PURR, FIRST_SUN_CELLS, LASER_DURATION, SUMMON_CAP, SUN_CELLS, TICK, VULNERABLE_CAP, hpIndex } from '@/game/data/balance';
+import { RELIC_IDS, type RelicId, type UnitId } from '@/game/api';
+import { AWAKEN_COST, ELITE_PURR, FIRST_SUN_CELLS, LASER_DURATION, SUMMON_CAP, SUN_CELLS, TICK, hpIndex } from '@/game/data/balance';
 import { RELIC_FX_KEYS, relicSpec } from '@/game/data/relics';
 import { enemySpec } from '@/game/data/enemies';
 import { unitRarityIndex } from '@/game/data/roster';
 import { unitSpec } from '@/game/data/units';
 import { cellCenterX, cellCenterY } from '@/game/geometry';
-import { applyStatus, damageEnemy } from '@/game/sim/enemies';
+import { damageEnemy } from '@/game/sim/enemies';
+import { updateSpSkills } from '@/game/sim/spSkills';
 import { gainRelic, startWave } from '@/game/sim/flow';
 import type { Sim } from '@/game/sim/sim';
-import type { SimEnemy } from '@/game/sim/types';
 import { advance, foe, newSim, put, quietWave, record, slay } from './simHelpers';
 
 function withRelic(id: RelicId, over: Parameters<typeof newSim>[0] = {}): Sim {
@@ -166,18 +166,39 @@ describe('stat relics', () => {
 });
 
 describe('economy relics', () => {
-  it('auto feeder: +10 fish every 10 seconds', () => {
+  it('piggy bank: a wave pays +1 fish for every 10 held when it ends, counted before its reward, at most +8', () => {
+    expect(relicSpec('auto_feeder').fx).toEqual({ interestPer: 10, interestCap: 8 });
     const sim = newSim();
     quietWave(sim);
+    const ends = record(sim, 'waveEnd');
     const fish = record(sim, 'fish');
-    gainRelic(sim, 'auto_feeder');
-    const fed = (): number => fish.filter((f) => f.reason === 'relic').reduce((a, f) => a + f.delta, 0);
-    advance(sim, 9.9);
-    expect(fed()).toBe(0);
-    advance(sim, 0.2);
-    expect(fed()).toBe(10);
-    advance(sim, 10);
-    expect(fed()).toBe(20);
+    // Without the toy: wave 1 pays its 7 whatever is held.
+    sim.fish = 59;
+    advance(sim, 15.1);
+    expect(ends[0]!.fish).toBe(7);
+    expect(fish.some((f) => f.reason === 'relic')).toBe(false);
+    // The board's own trickle (`income`) keeps coming in during the wave, so what is held at the end is read off the events: the interest
+    // comes first, on what was held then, and the reward after it (59 + the trickle make 6, not the 7 the reward would add).
+    for (const [start, cap] of [[59, false], [1000, true], [0, false]] as const) {
+      const sim = newSim();
+      gainRelic(sim, 'auto_feeder');
+      const ends = record(sim, 'waveEnd');
+      const fish = record(sim, 'fish');
+      quietWave(sim);
+      sim.fish = start;
+      fish.length = 0;
+      advance(sim, 15.1);
+      const pay = fish.find((f) => f.reason === 'wave');
+      const interest = fish.find((f) => f.reason === 'relic');
+      const held = (interest ?? pay)!.total - (interest ?? pay)!.delta;
+      const expected = Math.min(8, Math.floor(held / 10));
+      expect(interest?.delta ?? 0, `${start}`).toBe(expected);
+      if (start === 59) expect(expected).toBe(6);
+      if (cap) expect(expected).toBe(8);
+      if (start === 0) expect(interest).toBeUndefined();
+      if (interest) expect(fish.indexOf(interest)).toBe(fish.indexOf(pay!) - 1);
+      expect(ends[0]!.fish).toBe(pay!.delta + (interest?.delta ?? 0));
+    }
   });
 
   it('sardine crate: +100 fish at once, and the summon price tops out 15 lower', () => {
@@ -321,104 +342,31 @@ describe('behaviour relics', () => {
     }
   });
 
-  it('nap blanket: every enemy walks 10% slower', () => {
-    const slow = withRelic('nap_blanket');
-    const plain = newSim();
-    quietWave(slow);
-    quietWave(plain);
-    const a = foe(slow, 'cucumber', 0);
-    const b = foe(plain, 'cucumber', 0);
-    advance(slow, 1);
-    advance(plain, 1);
-    expect(a.travelled / b.travelled).toBeCloseTo(0.9, 6);
+  it('nap blanket: the cats on the middle column deal 20% more damage, the rest of the board nothing', () => {
+    expect(relicSpec('nap_blanket').fx).toEqual({ midColDamage: 0.2, midColSp: 0.5 });
+    const sim = newSim();
+    // The two ends of the column (2 and 22) touch the walkway; 3 and 21 are their neighbours off it. None of them is a special cell at the start.
+    const on = [put(sim, 2, 'r_sling'), put(sim, 22, 'w_paw')];
+    const off = [put(sim, 3, 'r_sling'), put(sim, 21, 'w_paw')];
+    const before = [...on, ...off].map((u) => u.stats.damage);
+    gainRelic(sim, 'nap_blanket');
+    expect(on.map((u) => u.stats.damage)).toEqual([before[0]! * 1.2, before[1]! * 1.2].map((v) => expect.closeTo(v, 9)));
+    expect(off.map((u) => u.stats.damage)).toEqual([before[2], before[3]]);
   });
 
-  it('nap blanket: every enemy takes 8% more damage from every source, physical and magic, hits and damage over time, shield and health alike', () => {
-    // The data: the blanket slows the walk and raises the damage taken; it no longer stretches the spawn window (that is the hourglass's).
-    expect(relicSpec('nap_blanket').fx).toEqual({ enemySlow: 0.1, enemyDamageTaken: 0.08 });
-    const plain = newSim();
-    const blanket = withRelic('nap_blanket');
-    quietWave(plain);
-    quietWave(blanket);
-    const dummy = (sim: Sim, id: EnemyId): SimEnemy => foe(sim, id, 0, 1e5);
-    const lost = (sim: Sim, e: SimEnemy, amount: number, type: 'physical' | 'magic'): number => {
-      const before = e.hp + e.shield;
-      damageEnemy(sim, e, amount, type, null, false, null);
-      return before - (e.hp + e.shield);
-    };
-    // Physical: the cucumber's 8% armour comes off first, the factor multiplies what is left.
-    expect(lost(plain, dummy(plain, 'cucumber'), 100, 'physical')).toBeCloseTo(100 * (1 - 0.08), 9);
-    expect(lost(blanket, dummy(blanket, 'cucumber'), 100, 'physical')).toBeCloseTo(100 * (1 - 0.08) * 1.08, 9);
-    // Magic: the tangerine's 35% ward.
-    expect(lost(plain, dummy(plain, 'tangerine'), 100, 'magic')).toBeCloseTo(100 * (1 - 0.35), 9);
-    expect(lost(blanket, dummy(blanket, 'tangerine'), 100, 'magic')).toBeCloseTo(100 * (1 - 0.35) * 1.08, 9);
-    // Damage over time: one tick of a burn of 100 a second is half a second of it (the cucumber has no ward), and a tick of bleed is physical.
-    for (const [kind, armour] of [['burn', 1], ['bleed', 1 - 0.08]] as const) {
-      const ticks = [plain, blanket].map((sim) => {
-        const e = dummy(sim, 'cucumber');
-        applyStatus(sim, e, kind, 100, 3, null);
-        advance(sim, 0.52);
-        return 1e5 - e.hp;
-      });
-      expect(ticks[0], `${kind} without`).toBeCloseTo(100 * 0.5 * armour, 9);
-      expect(ticks[1], `${kind} with`).toBeCloseTo(100 * 0.5 * armour * 1.08, 9);
-    }
-    // A shield takes the same 8% more as the health does: two blows of 30 at a cone (100 health, 40 shield) cost 32.4 + 32.4 in all, the shield first.
-    for (const [sim, factor] of [[plain, 1], [blanket, 1.08]] as const) {
-      const cone = foe(sim, 'cone', 0, 100);
-      const wall = 100 * (enemySpec('cone').shield ?? NaN);
-      expect(cone.shield).toBeCloseTo(wall, 9);
-      expect(lost(sim, cone, 30, 'magic')).toBeCloseTo(30 * factor, 9);
-      expect(cone.shield).toBeCloseTo(wall - 30 * factor, 9);
-      expect(cone.hp).toBe(100);
-      expect(lost(sim, cone, 30, 'magic')).toBeCloseTo(30 * factor, 9);
-      expect(cone.shield).toBe(0);
-      expect(cone.hp).toBeCloseTo(100 - (60 * factor - wall), 9);
-    }
-  });
-
-  it('nap blanket: the damage factor is one of the vulnerability factors, multiplied with them and held under their cap of 2x', () => {
-    const plain = newSim();
-    const blanket = withRelic('nap_blanket');
-    gainRelic(blanket, 'heating_pad');
-    gainRelic(plain, 'heating_pad');
-    quietWave(plain);
-    quietWave(blanket);
-    const armoured = 100 * (1 - 0.08);
-    const hit = (sim: Sim, e: SimEnemy): number => {
-      const before = e.hp;
-      damageEnemy(sim, e, 100, 'physical', null, false, null);
-      return before - e.hp;
-    };
-    const [a, b] = [plain, blanket].map((sim) => foe(sim, 'cucumber', 0, 1e5)) as [SimEnemy, SimEnemy];
-    // The factor alone, then multiplied (not added) with a vulnerability of 25%: 1.25 x 1.08 = 1.35, not 1.33.
-    expect(hit(blanket, b)).toBeCloseTo(armoured * 1.08, 9);
-    for (const [sim, e] of [[plain, a], [blanket, b]] as const) applyStatus(sim, e, 'vulnerable', 0.25, 5, null);
-    expect(hit(plain, a)).toBeCloseTo(armoured * 1.25, 9);
-    expect(hit(blanket, b)).toBeCloseTo(armoured * 1.25 * 1.08, 9);
-    // With the laser's focus (+15%) and a slowed enemy under the heating pad (+15%): 1.25 x 1.15 x 1.15 x 1.08 = 1.79, still under 2.
-    for (const [sim, e] of [[plain, a], [blanket, b]] as const) {
-      e.focused = true;
-      applyStatus(sim, e, 'slow', 0.2, 5, null);
-    }
-    expect(hit(plain, a)).toBeCloseTo(armoured * 1.25 * 1.15 * 1.15, 9);
-    expect(hit(blanket, b)).toBeCloseTo(armoured * 1.25 * 1.15 * 1.15 * 1.08, 9);
-    expect(1.25 * 1.15 * 1.15 * 1.08).toBeLessThan(VULNERABLE_CAP);
-    // A vulnerability of 60% brings the product to 1.6 x 1.15 x 1.15 = 2.1 before the blanket, so the cap holds it at 2x with or without it.
-    for (const [sim, e] of [[plain, a], [blanket, b]] as const) applyStatus(sim, e, 'vulnerable', 0.6, 5, null);
-    expect(hit(plain, a)).toBeCloseTo(armoured * VULNERABLE_CAP, 9);
-    expect(hit(blanket, b)).toBeCloseTo(armoured * VULNERABLE_CAP, 9);
-    // The blanket reaches the cap on its own account: a vulnerability of 65% alone is 1.65 x 1.08 = 1.78 with it; with the focus only, 1.65 x 1.15 x 1.08 = 2.05 is held at 2x
-    // (1.65 x 1.15 = 1.90 without it is not). At 60% the same sum is 1.6 x 1.15 x 1.08 = 1.99, which no longer crosses the cap, so this case uses 65%.
-    const [c, d] = [plain, blanket].map((sim) => foe(sim, 'cucumber', 0, 1e5)) as [SimEnemy, SimEnemy];
-    for (const [sim, e] of [[plain, c], [blanket, d]] as const) applyStatus(sim, e, 'vulnerable', 0.65, 5, null);
-    expect(hit(plain, c)).toBeCloseTo(armoured * 1.65, 9);
-    expect(hit(blanket, d)).toBeCloseTo(armoured * 1.65 * 1.08, 9);
-    for (const e of [c, d]) e.focused = true;
-    expect(hit(plain, c)).toBeCloseTo(armoured * 1.65 * 1.15, 9);
-    expect(hit(blanket, d)).toBeCloseTo(armoured * VULNERABLE_CAP, 9);
-    expect(1.65 * 1.15).toBeLessThan(VULNERABLE_CAP);
-    expect(1.65 * 1.15 * 1.08).toBeGreaterThan(VULNERABLE_CAP);
+  it('nap blanket: the skill gauge of a cat on the middle column fills half as fast again, the one beside it as before', () => {
+    const sim = newSim();
+    expect(unitSpec('w_viking').spSkill).toBeDefined();
+    const on = put(sim, 2, 'w_viking');
+    const off = put(sim, 3, 'w_viking');
+    gainRelic(sim, 'nap_blanket');
+    on.sp = off.sp = 0;
+    const ticks = 60;
+    for (let i = 0; i < ticks; i++) updateSpSkills(sim);
+    const plain = (ticks * TICK) / (unitSpec('w_viking').spSkill?.cooldown ?? NaN);
+    expect(off.sp).toBeCloseTo(plain, 9);
+    expect(on.sp).toBeCloseTo(plain * 1.5, 9);
+    expect(on.sp).toBeLessThan(1);
   });
 
   it('the hourglass alone keeps every enemy of the daily rule\'s 11-second wave inside it, and a bigger stretch still ends on the last tick', () => {

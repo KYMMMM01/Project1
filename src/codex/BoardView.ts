@@ -14,13 +14,14 @@ import { CELL_COUNT } from '@/game/geometry';
 
 const wash = (colour: number, k = 0.5): number => mixColor(colour, Color.paperLight, k);
 
-/** The fill and the edge of each tone; colours follow the battle's own marks (coral row, violet ring, green pairs, mustard special cells). */
+/** The fill and the edge of each tone; colours follow the battle's own marks (coral row, violet ring, pink column, green pairs, mustard special cells). */
 const TONE_COLOR: Readonly<Record<Tone, { fill: number; edge: number }>> = {
   cell: { fill: wash(Color.mustard, 0.4), edge: Color.mustardDark },
   wet: { fill: wash(Color.teal, 0.4), edge: Color.tealDark },
   zap: { fill: wash(Color.mustard, 0.4), edge: Color.mustardDark },
   row: { fill: wash(Color.coral, 0.45), edge: Color.coralDark },
   ring: { fill: wash(Color.violet, 0.45), edge: Color.violetDark },
+  column: { fill: wash(Color.berry, 0.45), edge: Color.berryDark },
   pair: { fill: wash(Color.leaf, 0.45), edge: Color.leafDark },
   aura: { fill: wash(Color.teal, 0.5), edge: Color.tealDark },
   self: { fill: wash(Color.coral, 0.4), edge: Color.coralDark },

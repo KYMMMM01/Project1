@@ -4,6 +4,8 @@ Engineer key: `toys`. The before / after table of all 30 toys is in the spec, §
 
 **Latest state:** the numbers of `glass_marble`, `sunny_spot` and `nap_blanket` below were superseded by the owner and the lead in the third pass ("Owner's values and the blanket"); the owner then set `batteries` (back at rare, 2 s / 3 s), the blanket (damage 8%) and the `sardine_crate` (100 fish, cap -15) in the fourth pass ("Owner's values, second round"), the last section of this file. Rank counts are now common 8 / rare 8 / epic 8 / legendary 6.
 
+**Superseded on 2026-12-15 to 12-17 (toy redesign, stages 1 to 3; see `hud.md`, `sim.md` and `field.md`, section 2026-12-17):** `nap_blanket` is no longer a slow and a damage-taken toy: it is the middle column of the board (`midColDamage` 0.2, `midColSp` 0.5). `auto_feeder` is the interest feeder (`interestPer` 10, `interestCap` 8) and no longer feeds on a timer. The toy count is 37, not 30 (four class quests, `roomy_bed`, `purebred_ribbon`, `retirement`). Every number for these two toys below is history.
+
 ## What changed
 
 * **D1** `relic.nine_lives.desc`: "질 뻔한 순간 한 번, …" -> "위기의 순간 한 번, 적을 쫓아내고 계속해요" (en: "Once per run, in a moment of crisis, chase the enemies off and carry on"). The codex card, the offer card and the guidebook all read `relicDef(id).descText()`, so there is one place. The spec row and the GDD row say the same.

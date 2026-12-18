@@ -15,6 +15,8 @@
  * The whole pass is skipped when the battle was started with `sp: false`: the simulation then plays exactly as it did without skills.
  */
 import { TICK } from '../data/balance';
+import { noteQuestCast } from './quests';
+import { isMidColumn } from '../geometry';
 import { SP_RANK5_GAP, SP_RECHECK } from '../data/spSkills';
 import { SP_SKILL_IDS } from '../api';
 import type { Sim } from './sim';
@@ -53,7 +55,10 @@ function tryCast(s: Sim, u: SimUnit): boolean {
   u.sp = 0;
   u.spCheckAt = 0;
   if (def.rank === 5) s.spRank5Until = now + SP_RANK5_GAP;
-  if (handler.cast(s, u)) return true;
+  if (handler.cast(s, u)) {
+    if (s.fx.classQuest) noteQuestCast(s, u);
+    return true;
+  }
   // It found nothing to do after all: the cast did not happen.
   u.sp = 1;
   u.spCheckAt = now + SP_RECHECK;
@@ -72,12 +77,14 @@ export function updateSpSkills(s: Sim): void {
   if (s.clouds.length > 0) stepClouds(s);
   // Only the cats that have a skill (a short list in cell order, kept by `refresh`), not all 25 cells.
   const cats = s.spCats;
+  // The nap blanket: the gauges of the cats on the middle column fill this much faster.
+  const blanket = 1 + (s.fx.midColSp ?? 0);
   for (let i = 0; i < cats.length; i++) {
     const u = cats[i] as SimUnit;
     const def = u.spec.spSkill;
     if (!def || u.blocked) continue;
     if (u.sp < 1) {
-      u.sp += TICK / def.cooldown;
+      u.sp += (TICK / def.cooldown) * (isMidColumn(u.cell) ? blanket : 1);
       if (u.sp < 1 - 1e-9) continue;
       u.sp = 1;
     }

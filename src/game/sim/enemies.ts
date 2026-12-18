@@ -8,6 +8,7 @@ import {
 import { BOSS_SPECS, enemySpec } from '../data/enemies';
 import { SP_ROWS } from '../data/spSkills';
 import { addPurr, chefHarvest, earnFish } from './economy';
+import { noteQuestKill } from './quests';
 import { pulseEnemy } from './hazards';
 import type { Sim } from './sim';
 import { queueShatter } from './specials';
@@ -184,6 +185,24 @@ export function transmuteSpecial(s: Sim, e: SimEnemy, seconds: number, lock: num
   return true;
 }
 
+/**
+ * A popcorn flask's fish (Popcorn Flasks, the alchemist's form): a PLAIN enemy that walks at `fishSpeed` and is taken off the field by the
+ * skill's own delayed pop `seconds` from now. `fishUntil` is held `FISH_SLACK` past the pop so that `statusStep` never turns it back (and
+ * says `fishEnd`) in the tick the pop is due, whichever of the two runs first. Returns false for an enemy that is dead, a wave's target,
+ * an elite, a boss, or already a fish.
+ */
+export function fishPlain(s: Sim, e: SimEnemy, seconds: number): boolean {
+  if (e.dead || e.target || e.isBoss || e.isElite || e.fish) return false;
+  e.fishUntil = s.time + seconds + FISH_SLACK;
+  e.fish = true;
+  e.mask |= ST_FISH;
+  announce(s, e, 'fish', seconds);
+  return true;
+}
+
+/** How long a plain fish's status outlives its pop (seconds): only a guard, the pop always comes first. */
+const FISH_SLACK = 0.25;
+
 function applyHaste(e: SimEnemy, amount: number, until: number): void {
   if ((e.mask & ST_HASTE) === 0 || amount > e.hasteAmount) e.hasteAmount = amount;
   if (until > e.hasteUntil) e.hasteUntil = until;
@@ -280,8 +299,6 @@ export function damageEnemy(
   let mult = 1 + (e.vulnerable ? e.vulnAmount : 0);
   if (e.focused) mult *= 1 + LASER_VULNERABLE;
   if (e.slow > 0 && s.fx.slowedDamage) mult *= 1 + s.fx.slowedDamage;
-  // The nap blanket: every enemy takes more damage, whatever the type or the source (a tick of burn included); one more factor under the same cap.
-  if (s.fx.enemyDamageTaken) mult *= 1 + s.fx.enemyDamageTaken;
   if (mult > VULNERABLE_CAP) mult = VULNERABLE_CAP;
   amount *= mult;
   if (e.spec.ability === 'inhale' && s.inhaleUntil > s.time) amount *= s.inhaleTaken;
@@ -325,7 +342,7 @@ export function dealDamage(
     if (s.ev.has('shieldBreak')) s.ev.emit('shieldBreak', { enemy: e });
   }
   if (killed) {
-    killEnemy(s, e, src && !src.removed ? src : null);
+    killEnemy(s, e, src && !src.removed ? src : null, crit);
     return true;
   }
   if (e.target && !e.enraged && !e.spec.calm && e.hp <= e.maxHp * ENRAGE_HP_FRACTION) {
@@ -335,7 +352,8 @@ export function dealDamage(
   return false;
 }
 
-export function killEnemy(s: Sim, e: SimEnemy, killer: SimUnit | null): void {
+/** `crit`: the blow that killed was a critical hit (a class quest counts those, sim/quests.ts). */
+export function killEnemy(s: Sim, e: SimEnemy, killer: SimUnit | null, crit = false): void {
   if (e.dead) return;
   e.hp = 0;
   removeEnemy(s, e);
@@ -352,6 +370,7 @@ export function killEnemy(s: Sim, e: SimEnemy, killer: SimUnit | null): void {
   fish = earnFish(s, bounty * (1 + s.killFishBonus), 'kill', e.x, e.y);
   if (purr > 0) addPurr(s, purr, 'boss', e.x, e.y);
   if (s.ev.has('enemyDie')) s.ev.emit('enemyDie', { enemy: e, x: e.x, y: e.y, fish, purr, killer });
+  if (killer && s.fx.classQuest) noteQuestKill(s, killer, e, crit);
 
   const split = e.spec.split;
   if (split) {
@@ -450,7 +469,6 @@ export function updateEnemies(s: Sim): void {
   const now = s.time;
   const list = s.enemies;
   if (s.auraCount > 0 && s.tickCount % AURA_EVERY === 0) applyAuras(s, now);
-  const nap = 1 - (s.fx.enemySlow ?? 0);
   const whirl = s.whirlUntil > now ? s.whirlSpeed : 0;
   let slid = false;
   for (let i = list.length - 1; i >= 0; i--) {
@@ -475,9 +493,9 @@ export function updateEnemies(s: Sim): void {
       if (bonus > haste) haste = bonus;
     }
     if (haste > HASTE_CAP) haste = HASTE_CAP;
-    // The alchemist's fish walks at a share of its speed, on top of every other factor (a slow, a haste, the nap blanket, the rage). Multiplying
+    // The alchemist's fish walks at a share of its speed, on top of every other factor (a slow, a haste, the rage). Multiplying
     // by exactly 1 changes no number, so a battle with no fish plays as before.
-    e.travelled += e.speed * (1 - e.slow) * (1 + haste) * nap * (e.fish ? SP_ROWS.fish.fishSpeed : 1) * TICK;
+    e.travelled += e.speed * (1 - e.slow) * (1 + haste) * (e.fish ? SP_ROWS.fish.fishSpeed : 1) * TICK;
     pathPoint(e.travelled, point);
     e.x = point.x;
     e.y = point.y;

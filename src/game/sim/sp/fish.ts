@@ -18,14 +18,24 @@
  *    for small flasks. With a big flask the small ones are thrown too, even if there is none; without one the cast waits for two. "First
  *    the elite or boss" means "if there is one", it is not a reason to wait.
  *  - Reach is the alchemist's own range for everything (`inReachOnly`; false would mean the whole field). No damage, no crit, no random draw.
+ *  - Popcorn Flasks (`ROW.form`, the tricksters' class quest done, sim/quests.ts `hasForm`, decided at the cast; recast on kill, as Sylas in
+ *    TFT): `form.flasks` small flasks fly instead of the base count (the big one is the base's). A plain enemy such a flask turns into a fish
+ *    is NOT taken off at once: it walks on as a fish (`fishPlain`) and POPS `form.pop` seconds later on the delayed list (kind 'pop'). The
+ *    pop is the same removal as the base's (`transmuteEnemy`: counts as a kill of the alchemist, no split or burst) paying `form.bounty` times
+ *    its fish; and at that moment a new small flask springs from it to the NEAREST weak plain enemy (the same health test as the base, anywhere
+ *    on the field, not a fish yet) and turns it into a fish in its turn. Each of the first fish carries an equal share of `form.chain` pops
+ *    (the share is kept on the item, so there is no shared counter and nothing to save); a chain ends when no weak enemy is left. A
+ *    sold alchemist's fish still pop, but nobody is credited. `fishPop` says each pop before its `enemyDie`.
  */
 import type { SpFishData, SpFishTarget } from '../../api';
 import { SP_ROWS } from '../../data/spSkills';
 import { CELL_COUNT } from '../../geometry';
-import { transmuteEnemy, transmuteSpecial } from '../enemies';
+import { fishPlain, transmuteEnemy, transmuteSpecial } from '../enemies';
 import type { Sim } from '../sim';
 import type { SimEnemy, SimUnit } from '../types';
+import { hasForm } from '../quests';
 import { announceCast, castListened } from './cast';
+import { later, registerLater, type LaterItem } from './later';
 import { inRangeOf } from './near';
 import { collectInReach, sortSkillOrder } from './target';
 import type { SpHandler } from './types';
@@ -71,14 +81,19 @@ function pickBig(s: Sim): SimEnemy | null {
   return null;
 }
 
+/** A small flask may take this enemy: an ordinary one, not a fish yet, whose current health is at most `maxHp` of its wave's cucumber. */
+function isWeak(e: SimEnemy): boolean {
+  if (e.dead || e.isBoss || e.isElite || e.target || e.fish) return false;
+  // A hair of slack: a coin is exactly 60% of a cucumber, and the two products must not disagree in the last bit.
+  return e.hp <= ROW.maxHp * e.baseHp * (1 + 1e-9);
+}
+
 /** Fills `weak` with up to `n` small-flask targets, the lowest current health first (an equal health keeps skill order). */
 function pickWeak(n: number): void {
   weak.length = 0;
   if (n <= 0) return;
   for (const e of found) {
-    if (e.isBoss || e.isElite || e.target) continue;
-    // A hair of slack: a coin is exactly 60% of a cucumber, and the two products must not disagree in the last bit.
-    if (e.hp > ROW.maxHp * e.baseHp * (1 + 1e-9)) continue;
+    if (!isWeak(e)) continue;
     let at = weak.length;
     if (at < n) weak.push(e);
     else if (e.hp < (weak[n - 1] as SimEnemy).hp) at = n - 1;
@@ -95,7 +110,7 @@ function pickWeak(n: number): void {
 function plan(s: Sim, u: SimUnit): SimEnemy | null {
   gather(s, u);
   const big = pickBig(s);
-  pickWeak(big ? ROW.smallTargets.withBig : ROW.smallTargets.withoutBig);
+  pickWeak(hasForm(s, u) ? ROW.form.flasks : big ? ROW.smallTargets.withBig : ROW.smallTargets.withoutBig);
   return big;
 }
 
@@ -108,16 +123,64 @@ export const fish: SpHandler = {
   cast(s, u) {
     const big = plan(s, u);
     if (big === null && weak.length < ROW.minTargets) return false;
+    const form = hasForm(s, u);
     const seconds = big ? (big.isBoss ? ROW.fishTime.boss : ROW.fishTime.elite) : 0;
     const lock = big ? (big.isBoss ? ROW.fishLock.boss : ROW.fishLock.elite) : 0;
     // Where the enemies stand NOW is what the flasks fly to; the payload is built only if somebody listens.
     let bigShot: SpFishData['big'] = null;
     let small: SpFishTarget[] = [];
     if (big !== null && castListened(s)) bigShot = { uid: big.uid, x: big.x, y: big.y, boss: big.isBoss, seconds, lock, cats: bigCats };
-    if (castListened(s)) small = weak.map((e) => ({ uid: e.uid, x: e.x, y: e.y }));
-    announceCast(s, u, { skill: 'fish', data: { big: bigShot, small } });
+    let pop: SpFishTarget[] = [];
+    if (castListened(s)) {
+      const shots = weak.map((e) => ({ uid: e.uid, x: e.x, y: e.y }));
+      if (form) pop = shots;
+      else small = shots;
+    }
+    announceCast(s, u, { skill: 'fish', data: { big: bigShot, small, pop, popSeconds: form ? ROW.form.pop : 0 } });
     if (big) transmuteSpecial(s, big, seconds, lock);
-    for (const e of weak) transmuteEnemy(s, e, u, ROW.bounty);
+    if (!form) {
+      for (const e of weak) transmuteEnemy(s, e, u, ROW.bounty);
+      return true;
+    }
+    const share = Math.max(1, Math.floor(ROW.form.chain / weak.length));
+    for (const e of weak) startPop(s, u, e, share);
     return true;
   },
 };
+
+/** Turns `e` into a popcorn fish that pops in `form.pop` s; `left` pops (this one included) remain on its chain. */
+function startPop(s: Sim, u: SimUnit, e: SimEnemy, left: number): void {
+  if (fishPlain(s, e, ROW.form.pop)) later(s, ROW.form.pop, 'pop', { unit: u, enemy: e, a: left });
+}
+
+/** The nearest weak plain enemy to (`x`, `y`) that is not a fish yet; the first in field order wins a tie. */
+function nearestWeak(s: Sim, x: number, y: number): SimEnemy | null {
+  let best: SimEnemy | null = null;
+  let bestD = Infinity;
+  for (const e of s.enemies) {
+    if (!isWeak(e)) continue;
+    const d = (e.x - x) * (e.x - x) + (e.y - y) * (e.y - y);
+    if (d < bestD) {
+      bestD = d;
+      best = e;
+    }
+  }
+  return best;
+}
+
+/**
+ * A popcorn fish pops: the flask springs to the next one first (so the picture can throw it), then the fish is removed and pays. A fish the
+ * cats knocked out before its pop (it walks slowly in their reach) has paid its kill already, but the chain still goes on from where it fell:
+ * otherwise the cats' own hits would end most chains at the first pop.
+ */
+function pop(s: Sim, item: LaterItem): void {
+  const e = item.enemy;
+  if (!e) return;
+  const killer = item.unit && !item.unit.removed ? item.unit : null;
+  const next = item.a > 1 ? nearestWeak(s, e.x, e.y) : null;
+  if (s.ev.has('fishPop')) s.ev.emit('fishPop', { x: e.x, y: e.y, next: next && { uid: next.uid, x: next.x, y: next.y }, seconds: ROW.form.pop });
+  if (!e.dead) transmuteEnemy(s, e, killer, ROW.form.bounty);
+  if (next && item.unit) startPop(s, item.unit, next, item.a - 1);
+}
+
+registerLater('pop', pop);

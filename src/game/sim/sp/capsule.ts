@@ -27,6 +27,7 @@ import { Rng } from '@/core/rng';
 import { SP_CAPSULE_KINDS, UNIT_IDS, type RelicId, type SpCapsuleKind, type SpCapsuleResult } from '../../api';
 import { SYNERGY_MIN_RANK } from '../../data/balance';
 import { tierForDistinct } from '../../data/classes';
+import { isRetirement, isStartOnly } from '../../data/relics';
 import { RELIC_RARITY } from '../../data/roster';
 import { SP_ROWS } from '../../data/spSkills';
 import { CELL_COUNT, cellCenterX, cellCenterY } from '../../geometry';
@@ -241,13 +242,14 @@ export function pickGuardian(s: Sim): SimUnit | null {
 
 // ───────────────────────────── the toy ─────────────────────────────
 
-/** May the toy capsule offer this toy? (The pick leaves out the common ones, which the shop's first stages are for.) */
+/** May the toy capsule offer this toy? (The pick leaves out the common ones, which the shop's first stages are for, the toys of the pick before the first wave, and retirement, which is for the end of an act.) */
 export function capsuleToyOk(r: RelicId): boolean {
-  return ROW.toyPick.common || RELIC_RARITY[r] !== 'common';
+  return (ROW.toyPick.common || RELIC_RARITY[r] !== 'common') && !isStartOnly(r) && !isRetirement(r);
 }
 
 /** How many toys the player does not own that the toy capsule may offer. */
 function toysLeft(s: Sim): number {
+  if (s.fx.retire) return 0;
   const owned = new Set<RelicId>(s.relics);
   let n = 0;
   for (const r of s.relicPool) if (!owned.has(r) && capsuleToyOk(r)) n++;

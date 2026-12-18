@@ -202,10 +202,11 @@ Owner feedback (see `fx.md`, "2026-10-08 tuning", for the effects' own half and 
 |---|---|---|
 | 캣타워 (`cat_tower`) | the top row (cells 0 to 4): range +25 %, damage +10 % | coral |
 | 창가 횃대 (`window_perch`) | the outer ring (14 cells: every cell that touches the walkway): attack speed +15 % | violet |
+| 낮잠 담요 (`nap_blanket`, 2026-12-17) | the middle column (cells 2, 7, 12, 17, 22; `isMidColumn`): damage +20 %, skill gauge +50 % (`fx.midColDamage`, `fx.midColSp`; its old slow and damage-taken effects are gone) | berry (pink) |
 | 꾹꾹이 쿠션 (`kneading_cushion`) | a cat beside a cat of its own class (up, down, left, right): damage +12 % | leaf |
 
-(`toyShape(id)` reads the kind off the toy's own data, `fx.topRowDamage / topRowRange` = row, `edgeSpeed` = ring, `sameClassNeighbourDamage` = pairs, so a new toy with one of those effects is marked with no line of code. The sunny spot has the sunbeam cells, the tunnel has nothing to mark, the others are class- or board-wide.) For each such toy held (at most three, in the order picked):
-- a thin rounded frame (`art.toyFrame`, 2.6 px, 80 % in the toy's colour) inside every boosted cell and a faint tint of 14 % under the cats (`layers.floor`); several toys on one cell nest, the first picked outermost (`TOY_INSETS` 4, 9, 14 px; `depthOf`);
+(`toyShape(id)` reads the kind off the toy's own data, `fx.topRowDamage / topRowRange` = row, `edgeSpeed` = ring, `midColDamage / midColSp` = column, `sameClassNeighbourDamage` = pairs, so a new toy with one of those effects is marked with no line of code. The sunny spot has the sunbeam cells, the tunnel has nothing to mark, the others are class- or board-wide.) For each such toy held (all four since 2026-12-17: `MAX_TOYS` in `toyCells.ts` is now the number of positional toys in the data, and the frame insets of `art.ts` are made from it; it was three, in the order picked):
+- a thin rounded frame (`art.toyFrame`, 2.6 px, 80 % in the toy's colour) inside every boosted cell and a faint tint of 14 % under the cats (`layers.floor`); several toys on one cell nest, the first picked outermost (`TOY_INSETS` 4, 9, 14, 19 px since 2026-12-17; `depthOf`);
 - a tiny up-arrow badge (`toyBadge`: a sticker in the colour with a cream arrow, 24 px) on every cat that stands in a boosted cell, at the cat's top left where the sun sticker is top right, a step (15 px) further right for each more toy; a cat that is being dragged takes its badge with it;
 - a round chip with the toy's picture (`toyChip`, `relic_<id>` at 22 px) on the board's left edge, one under the other from 20 px below its top (`BOARD_X + 2`);
 - it is drawn in when the toy lands on the shelf (`TOY_FLIGHT` after the pick): the chip pops (back-out over 0.3 s), then each cell's frame draws in 45 ms after the one before it, 0.28 s each, with a 10 % overshoot and a flash; a run that is continued already holds its toys and shows them at once, and so does reduced motion;
@@ -343,3 +344,7 @@ A real phone (the glow's look on a bright screen, 60 fps with five loops of five
 
 1. `src/audio`: a short "click" for the laser lock (`laser_lock`), and a chime for the arrival that is not the old `sunbeam` one if the audio engineer wants one per chapter.
 2. Unit pictures (a cat standing on a tile): none.
+
+## 2026-12-17 toys, stages 1 to 3 (field)
+
+Nothing here is committed. `toyCells.ts` has a fourth shape, `column` (the nap blanket, `isMidColumn`, colour berry), and `MAX_TOYS` is the number of positional toys in the data, so the four marks nest without a number kept by hand; `art.ts` makes its frame insets from it. The section "Toys that work on a place" above is updated in place. The codex's cell page for the blanket is `codex.cell.blanket.*` (see `codex.md`). The roomy bed and the purebred ribbon are not positional and draw nothing on the board. `__dbg.battle.relic('nap_blanket')` shows the column marks; `__dbg.battle.offer` and `__dbg.battle.quest` are in `director.md`. Not verified: the pink frame next to the other three on one cell (four nested frames, insets 4, 9, 14 and 19 px), on a real phone.

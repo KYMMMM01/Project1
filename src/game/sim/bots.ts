@@ -36,6 +36,10 @@ const RELIC_SCORE: Record<RelicId, number> = {
   silvervine: 7, purr_pillow: 6, lucky_coin: 5, glass_marble: 6, auto_feeder: 6, twin_bells: 6, nap_blanket: 5, sardine_crate: 5,
   cat_tower: 5, kneading_cushion: 4, cat_tunnel: 5, heating_pad: 4, batteries: 4, snack_stick: 5, tuna_cans: 4, window_perch: 4,
   yarn_ball: 4, glitter_ball: 4, mouse_toy: 4, cardboard_box: 3, bell_collar: 3, fishing_rod: 4, scratcher: 4, feather_wand: 4,
+  // The class quests (only before the first wave): about an epic start toy's worth when the bots grow that class (measured 2026-12-14).
+  quest_warrior: 5, quest_ranger: 5, quest_mage: 5, quest_trickster: 5,
+  // The roomy bed, the purebred ribbon and retirement (2026-12-16): hand guesses below an average toy, to be measured (a bot keeps its board full and loses nothing by retiring early, so they rarely take them).
+  roomy_bed: 2, purebred_ribbon: 3, retirement: 2,
 };
 
 function nominalDps(u: UnitState): number {
@@ -63,11 +67,11 @@ function emptyCount(b: BattleApi): number {
  * is never swapped, so the best score on the table never drops. With swaps each toy is scored once per pick, so a score with noise in it stays
  * put between swaps; a pick without any swap scores as it always did (two draws per comparison), so the runs without startPick replay unchanged.
  */
-function pickRelicByScore(b: BattleApi, score: (id: RelicId) => number): void {
+function pickRelicByScore(b: BattleApi, score: (id: RelicId) => number, ribbon: () => ClassId): void {
   const p = b.pending;
   if (!p || p.kind !== 'relic') return;
   if (!p.spare || !p.swaps?.some((n) => n > 0)) {
-    b.pickRelic(bestCard(p.options, score));
+    takeCard(b, bestCard(p.options, score), ribbon);
     return;
   }
   const scores = new Map<RelicId, number>();
@@ -82,10 +86,23 @@ function pickRelicByScore(b: BattleApi, score: (id: RelicId) => number): void {
     const best = bestCard(q.options, of);
     const swap = q.swaps?.findIndex((n, i) => i !== best && n > 0) ?? -1;
     if (swap < 0 || b.swapRelic(swap)) {
-      b.pickRelic(best);
+      takeCard(b, best, ribbon);
       return;
     }
   }
+}
+
+/** Takes the card; the purebred ribbon is tied to the class `ribbon` names, or the run's first allowed one when that class is banned. */
+function takeCard(b: BattleApi, index: number, ribbon: () => ClassId): void {
+  const p = b.pending;
+  const id = p?.kind === 'relic' ? p.options[index] : undefined;
+  if (id !== 'purebred_ribbon') {
+    b.pickRelic(index);
+    return;
+  }
+  const choices = b.ribbonChoices();
+  const want = ribbon();
+  b.pickRelic(index, { cls: choices.includes(want) ? want : (choices[0] as ClassId) });
 }
 
 function bestCard(options: readonly RelicId[], score: (id: RelicId) => number): number {
@@ -156,7 +173,7 @@ function randomBot(seed: number): Bot {
       const p = b.pending;
       if (!p) return;
       if (p.kind === 'summon') b.pickSummon(rng.int(0, p.options.length - 1));
-      else b.pickRelic(rng.int(0, p.options.length - 1));
+      else takeCard(b, rng.int(0, p.options.length - 1), () => rng.pick(b.ribbonChoices()));
     },
   };
 }
@@ -170,6 +187,8 @@ function classPower(b: BattleApi): Map<ClassId, number> {
 }
 
 function topClass(b: BattleApi): ClassId {
+  const held = b.ribbonClass();
+  if (held) return held;
   let best: ClassId = 'warrior';
   let bestPower = -1;
   for (const [c, p] of classPower(b)) {
@@ -215,7 +234,7 @@ function mergeBot(seed: number): Bot {
         }
         b.pickSummon(best);
       } else {
-        pickRelicByScore(b, (id) => (RELIC_SCORE[id] ?? 0) + rng.next());
+        pickRelicByScore(b, (id) => (RELIC_SCORE[id] ?? 0) + rng.next(), () => topClass(b));
       }
     },
   };
@@ -326,7 +345,10 @@ function synergyBot(seed: number, forced?: ClassId): Bot {
           break;
         }
       }
-      if (!forced) focusIndex = pickFocus(census(b), focusIndex);
+      // The ribbon ties the run to its class: the bot builds that one from then on.
+      const held = b.ribbonClass();
+      if (held) focusIndex = CLASS_IDS.indexOf(held);
+      else if (!forced) focusIndex = pickFocus(census(b), focusIndex);
       const focus = CLASS_IDS[focusIndex] as ClassId;
       for (let i = 0; i < 4; i++) if (!mergeAny(b, (id, n) => ladderAllows(b, focus, id, n))) break;
 
@@ -391,7 +413,7 @@ function synergyBot(seed: number, forced?: ClassId): Bot {
         }
         b.pickSummon(best);
       } else {
-        pickRelicByScore(b, (id) => (RELIC_SCORE[id] ?? 0) + rng.next());
+        pickRelicByScore(b, (id) => (RELIC_SCORE[id] ?? 0) + rng.next(), () => forced ?? (CLASS_IDS[focusIndex] as ClassId));
       }
     },
   };

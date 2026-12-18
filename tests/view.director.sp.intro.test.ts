@@ -42,7 +42,7 @@ function make(over: { speed?: number; reduced?: boolean } = {}) {
   const env = {
     stage: { direct, fx: { awakening }, reduced: over.reduced ?? false },
     ctx: { layers: { numbers }, speed: over.speed ?? 1 },
-    battle: {},
+    battle: { skillForm: () => false },
   } as unknown as SpEnv;
   return { intro: new SpIntro(env), numbers, awakening, direct };
 }
