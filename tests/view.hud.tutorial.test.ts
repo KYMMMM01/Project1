@@ -298,7 +298,7 @@ describe('the tutorial view', () => {
       expect(r.tutorial.script.relaxed).toBe(true);
       expect(r.paused()).toBe(false);
       expect(r.note().visible).toBe(false);
-      expect((r.tutorial as unknown as { layer: { visible: boolean } }).layer.visible).toBe(false);
+      expect((r.tutorial as unknown as { window: { root: Container } }).window.root.visible).toBe(false);
     });
 
     it('gives up on it after the short wait, hands its topic back to the cards, and the run goes on', () => {
@@ -385,7 +385,7 @@ describe('the tutorial view', () => {
     it('shakes the note, so the game does not look frozen', () => {
       const r = rig();
       toMergeLesson(r);
-      const blockers = (r.tutorial as unknown as { blockers: Container[] }).blockers;
+      const blockers = (r.tutorial as unknown as { window: { blockers: Container[] } }).window.blockers;
       expect(blockers.some((b) => b.visible)).toBe(true);
       const before = r.note().shakes;
       (blockers.find((b) => b.visible) as Container).emit('pointerdown', {} as never);

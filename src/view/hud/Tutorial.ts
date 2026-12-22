@@ -15,7 +15,7 @@ import { t } from '@/core/i18n';
 import { CLASS_IDS, type UnitId } from '@/game';
 import { CELL_COUNT, CELL_H, CELL_W, cellCenterX, cellCenterY } from '@/game/geometry';
 import { topicTeach, type TopicId } from '@/guide';
-import { Button, Color, confirmDialog, Dim, drawDashedRect, motion, paperSeed, TweenBag } from '@/ui';
+import { Button, Color, confirmDialog } from '@/ui';
 import type { BattleLayout } from '../context';
 import { info } from '../info';
 import type { EnvImpl } from './env';
@@ -25,14 +25,15 @@ import { bestRimPose, dragPrefer, FROM_BELOW, iconSpots, type Keep, pawBounds, t
 import { unitPortrait } from './kit';
 import { LessonBubble } from './LessonBubble';
 import { LessonFx } from './LessonFx';
+import { SpotWindow } from './SpotWindow';
 import {
-  bottomRects, currencyTop, laserFace, LASER_SPOT, type Point, type Rect, SKIP_FACE, SKIP_H, SKIP_W, skipRect, spotRadius, spotWindow, topRects, trimBelow,
+  bottomRects, currencyTop, laserFace, LASER_SPOT, type Point, type Rect, SKIP_FACE, SKIP_H, SKIP_W, skipRect, SPOT_GRID, SPOT_MARGIN, spotWindow, topRects, trimBelow,
 } from './layoutMath';
 import { findTwins } from './planMath';
 import { firstCat, kingCell, shadeCat, sunLanding, twinPair, weakestCat } from './pawTarget';
 import type { RevealKey } from './policy';
 import { nearRingCell, ringBox, ringCat } from './ringSpot';
-import { MEASURE_EVERY, SpotSettle, windowMoved } from './spotMath';
+import { MEASURE_EVERY, SpotSettle } from './spotMath';
 import { FIRST_SUMMON_AFTER, NUDGE_FOR, nudgeDue } from './tutorialFlow';
 import {
   emptyCounts, HOLD_LIMIT, STEP_IDS, stepsFor, TUTORIAL_SUMMONS, TutorialScript, type CountKey, type ScriptEvent, type StepDef, type Target, type World,
@@ -40,10 +41,6 @@ import {
 
 /** How long the clock runs after a summon tap so the new kitten can pop in before the next prompt. */
 const BREATH = 0.75;
-const MARGIN = 18;
-const HOLE_GRID = 12;
-/** Corner of a window that is not round. */
-const HOLE_CORNER = 32;
 /** The nudge's bubble lies over the summon button: the paw keeps off this much of the space above it. */
 const NUDGE_ROOM = 130;
 /** Key of the nudge's own bubble (src/view/info.ts). */
@@ -100,10 +97,8 @@ export class Tutorial {
   private readonly counts: Record<CountKey, number>;
   private readonly world: World;
   private readonly board: Array<UnitId | null> = new Array<UnitId | null>(CELL_COUNT).fill(null);
-  private readonly layer = new Container();
-  private readonly dim = new Graphics();
-  private readonly ring = new Graphics();
-  private readonly blockers: Container[] = [];
+  /** The dim and its window (SpotWindow.ts), the paw over it. A tap on the dim answers: the note shakes. */
+  private readonly window = new SpotWindow(() => this.note.shake());
   private readonly hand = new Hand();
   private readonly nudgeHand = new Hand();
   /** An invisible patch laid on the summon button, which the nudge's bubble points at (a bubble needs something with a size to point at). */
@@ -113,8 +108,6 @@ export class Tutorial {
   private readonly fx: LessonFx;
   private readonly skipLayer = new Container();
   private readonly skipBtn: Button;
-  private readonly bag = new TweenBag();
-  private readonly seed = paperSeed();
   private layout: BattleLayout;
   private held = false;
   private skipAsked = false;
@@ -126,8 +119,6 @@ export class Tutorial {
   /** What the note says, and what the paw points at, as last laid: a change of either lays it again. */
   private noteLook = '';
   private pawLook = '';
-  /** Whether the dim blocks the touches outside the window, as last drawn. */
-  private blockingNow = false;
   private carrying = false;
   /** Whether the lesson on screen has a paw to show (it comes back after the player's own drag only then). */
   private handOn = false;
@@ -137,8 +128,6 @@ export class Tutorial {
   /** The nudge on screen is the one before the first summon ("tap Summon to begin"), not the one for fish that pile up. */
   private nudgeFirst = false;
   private rect: Rect = NO_RECT;
-  /** The spotlight's window as last drawn. */
-  private hole: Rect = NO_RECT;
   private pair: [number, number] | null = null;
   private cat = -1;
   private sunTo = -1;
@@ -186,23 +175,12 @@ export class Tutorial {
     };
 
     const parent = env.ctx.layers.overlay;
-    this.dim.eventMode = 'none';
-    this.ring.eventMode = 'none';
-    for (let i = 0; i < 4; i++) {
-      const b = new Container();
-      b.eventMode = 'static';
-      b.visible = false;
-      // A tap on the dim answers: the note shakes, so the game does not look frozen.
-      b.on('pointerdown', () => this.note.shake());
-      this.blockers.push(b);
-    }
-    this.layer.addChild(this.dim, ...this.blockers, this.ring, this.hand);
-    this.layer.visible = false;
+    this.window.root.addChild(this.hand);
     this.nudgeHand.visible = false;
     this.nudgeMark.eventMode = 'none';
     this.note = new LessonBubble(env, this.noteLayer);
     // From the back: the dim and the hand, the celebrations (they show through the window and over the dim), the note, the nudge.
-    parent.addChild(this.layer);
+    parent.addChild(this.window.root);
     this.fx = new LessonFx(parent);
     parent.addChild(this.noteLayer, this.nudgeMark, this.nudgeHand);
 
@@ -437,8 +415,7 @@ export class Tutorial {
   /** The spotlight, the hand and the note go away; the clock is released unless something else holds it (`keepBreath`: the beat after a summon stays). */
   private endVisuals(keepBreath = false): void {
     this.resetLook();
-    this.layer.visible = false;
-    for (const b of this.blockers) b.visible = false;
+    this.window.hide();
     this.note.hide();
     this.hand.position.set(0, 0);
     this.handOn = false;
@@ -453,8 +430,7 @@ export class Tutorial {
     this.settle.reset();
     this.noteLook = '';
     this.pawLook = '';
-    this.hole = NO_RECT;
-    this.blockingNow = false;
+    this.window.forget();
     this.lastPair = null;
     this.lastCat = -1;
     this.lastSunCat = -1;
@@ -509,22 +485,19 @@ export class Tutorial {
       if (this.heldFor > HOLD_LIMIT && !step.ok) this.script.relax();
     }
     if (away) {
-      this.layer.visible = false;
+      this.window.hide();
       this.note.hide();
     }
   }
 
   /** The note, the window and the paw give way for a moment (a sticker, a popup, a tap that must be seen): laid again at the next measure of a target that has not moved. */
   private hush(): void {
-    this.layer.visible = false;
-    for (const b of this.blockers) b.visible = false;
+    this.window.hide();
     this.note.hide();
     this.hand.visible = false;
     this.handOn = false;
-    this.hole = NO_RECT;
     this.noteLook = '';
     this.pawLook = '';
-    this.blockingNow = false;
     this.settle.suspend();
     this.measure = 0;
   }
@@ -541,7 +514,7 @@ export class Tutorial {
     this.measure = MEASURE_EVERY;
     this.lastTarget = target;
     this.aim(target);
-    let hole = this.rect.w <= 0 ? NO_RECT : target === 'laser' ? spotWindow(this.rect, LASER_SPOT, 2, this.layout) : spotWindow(this.rect, MARGIN, HOLE_GRID, this.layout);
+    let hole = this.rect.w <= 0 ? NO_RECT : target === 'laser' ? spotWindow(this.rect, LASER_SPOT, 2, this.layout) : spotWindow(this.rect, SPOT_MARGIN, SPOT_GRID, this.layout);
     // The chips' window stops where the counters under them begin.
     if (target === 'chips' && hole.w > 0) hole = trimBelow(hole, currencyTop(this.layout));
     const blocking = step.holds(w) && !step.popup && !this.script.relaxed;
@@ -561,17 +534,17 @@ export class Tutorial {
       case 'keep':
         break;
       case 'wait':
-        this.drawWindow(hole, blocking);
+        this.window.draw(hole, blocking, this.layout);
         // A two-step lesson (tap the cat, then its button) has a new target the moment the tap lands: the note that is up goes there at once
         // instead of standing by the old spot while the sheet slides in (only the paw waits for the target to come to rest).
         if (this.note.visible && noteLook !== this.noteLook && hole.w > 0) this.say(step, hole, text, noteLook);
         break;
       case 'follow':
-        this.drawWindow(hole, blocking);
+        this.window.draw(hole, blocking, this.layout);
         if (noteLook !== this.noteLook) this.say(step, hole, text, noteLook);
         break;
       case 'lay':
-        this.drawWindow(hole, blocking);
+        this.window.draw(hole, blocking, this.layout);
         this.host.pulse(step.id === 'summon');
         this.say(step, hole, text, noteLook);
         // The paw comes in after the note has found its place, so it can keep off it.
@@ -644,47 +617,6 @@ export class Tutorial {
   }
 
   /**
-   * The warm-brown dim with a window cut out of it, the window edged with a dashed cream line like a cut-out. Drawn again only when the window
-   * has moved or the dim's strength has changed (it follows a target that is still arriving); the line's own pulse is not restarted by it.
-   */
-  private drawWindow(hole: Rect, blocking: boolean): void {
-    if (this.layer.visible && blocking === this.blockingNow && !windowMoved(this.hole, hole)) return;
-    const W = this.layout.w;
-    const H = this.layout.h;
-    const first = !this.layer.visible || this.hole.w <= 0;
-    this.hole = hole;
-    this.blockingNow = blocking;
-    this.layer.visible = hole.w > 0;
-    const alpha = blocking ? Dim.backdropAlpha : Dim.backdropAlpha * 0.7;
-    this.dim.clear().rect(0, 0, W, H).fill({ color: Dim.backdrop, alpha });
-    this.ring.clear();
-    if (hole.w > 0) {
-      const corner = spotRadius(hole, HOLE_CORNER);
-      this.dim.roundRect(hole.x, hole.y, hole.w, hole.h, corner).cut();
-      drawDashedRect(this.ring, hole.x, hole.y, hole.w, hole.h, { radius: corner, color: Color.paper, width: 5, seed: this.seed });
-      if (first) {
-        if (!motion.reduced) {
-          this.bag.killKeyed(this.ring);
-          this.bag.runKeyed(this.ring, { duration: 0.6, yoyo: true, repeat: -1, onUpdate: (k) => (this.ring.alpha = 0.55 + 0.45 * k) });
-        } else {
-          this.ring.alpha = 1;
-        }
-      }
-    }
-    const rects: Array<[number, number, number, number]> = [
-      [0, 0, W, hole.y],
-      [0, hole.y + hole.h, W, Math.max(0, H - (hole.y + hole.h))],
-      [0, hole.y, hole.x, hole.h],
-      [hole.x + hole.w, hole.y, Math.max(0, W - (hole.x + hole.w)), hole.h],
-    ];
-    this.blockers.forEach((blocker, i) => {
-      blocker.visible = blocking && hole.w > 0;
-      const [bx, by, bw, bh] = rects[i] as [number, number, number, number];
-      blocker.hitArea = new Rectangle(bx, by, bw, bh);
-    });
-  }
-
-  /**
    * The lesson's note over the half of the screen its window is not on. It pops in when it was not up; a note that is up (its text changed,
    * or its target came to rest somewhere else) is put down again in the same frame without the pop, so nothing blinks.
    */
@@ -717,14 +649,11 @@ export class Tutorial {
 
   /** What the lesson pointed at is gone for good (a control that went away): the window, the note and the paw leave with it. */
   private clearSpot(): void {
-    this.layer.visible = false;
-    for (const b of this.blockers) b.visible = false;
+    this.window.hide();
     this.note.hide();
     this.hand.visible = false;
     this.handOn = false;
-    this.hole = NO_RECT;
     this.noteLook = '';
-    this.blockingNow = false;
   }
 
   /** What the note beside its target keeps off: the cats, the controls and the lane, and the skip button. */
@@ -997,7 +926,6 @@ export class Tutorial {
 
   destroy(): void {
     this.destroyed = true;
-    this.bag.killAll();
     this.setHold(false);
     this.releaseDialog?.();
     this.releaseDialog = null;
@@ -1006,7 +934,7 @@ export class Tutorial {
     this.fx.destroy();
     this.host.pulse(false);
     info.close(false, NUDGE);
-    this.layer.destroy({ children: true });
+    this.window.destroy();
     this.noteLayer.destroy({ children: true });
     this.skipLayer.destroy({ children: true });
     this.nudgeHand.destroy({ children: true });

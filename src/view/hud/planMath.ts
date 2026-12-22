@@ -87,11 +87,12 @@ export interface TierGoal {
 }
 
 /** The next synergy step of a class and how many more different cats it takes; null at the top tier. */
-export function nextTierGoal(distinct: number): TierGoal | null {
+export function nextTierGoal(distinct: number, withFirst = 0): TierGoal | null {
   const now = tierForDistinct(distinct);
   const at = SYNERGY_TIER_AT[now];
   if (at === undefined) return null;
-  return { tier: now + 1, missing: Math.max(0, at - distinct) };
+  // `withFirst`: kinds that come along with the first cat that counts (the purebred ribbon's), so they are not asked for while none is there.
+  return { tier: now + 1, missing: Math.max(0, at - distinct - (distinct === 0 ? withFirst : 0)) };
 }
 
 /**

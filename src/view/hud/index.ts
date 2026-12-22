@@ -23,7 +23,7 @@ import { BottomPanel } from './BottomPanel';
 import { DodgeStickers } from './DodgeSticker';
 import type { Weighted } from './bubbleMath';
 import { watchCodex } from './codexWatch';
-import { watchEncounters } from './encounterWatch';
+import { cellsRect, watchEncounters } from './encounterWatch';
 import { RingWatch } from './ringWatch';
 import { EnvImpl } from './env';
 import { HintBubble } from './HintBubble';
@@ -155,7 +155,7 @@ class Hud implements HudPart {
       info: () => (info.visible ? String(info.key) : null),
       /** Lay a first-encounter card of `topic` on a target rectangle and say where its body fell (then take it away, unless `keep`). */
       probeCard: (topic: TopicId, target: Rect, keep = false) => {
-        this.card.show(encounterCard(topic, target), () => undefined);
+        this.card.show(encounterCard(topic, target, this.avoidList()), () => undefined);
         const body = this.card.rect;
         if (!keep) this.card.hide(false);
         return body;
@@ -240,7 +240,16 @@ class Hud implements HudPart {
     this.hints.bind({
       bubble: this.bubble,
       card: this.card,
-      hold: () => env.holdPause(),
+      keep: () => this.avoidList(),
+      // The field takes the touches a card's window lets through (a drag of the lit pair, a tap on the lit cat) although the battle is held.
+      hold: () => {
+        const release = env.holdPause();
+        ctx.locks.card = true;
+        return () => {
+          ctx.locks.card = false;
+          release();
+        };
+      },
       openGuide: (id) => this.openGuideAt(id, false),
     });
     env.explainAt = (command) => this.explainTarget(command);
@@ -263,8 +272,17 @@ class Hud implements HudPart {
     this.rings = new RingWatch(env);
     this.bottom.actions.onExplained = () => this.guide?.explained();
     watchEncounters(env, {
-      gauge: this.top.gauge, waveLabel: this.top.waveLabel, previewLayer: this.top.previewLayer, boss: this.boss.root, chips: this.bottom.classes.root,
-      floor: ctx.layers.floor,
+      gauge: this.top.gauge, previewLayer: this.top.previewLayer, chips: this.bottom.classes.root,
+      waveLabel: () => {
+        const r = topRects(this.ctx.layout);
+        return { x: r.wave.x, y: r.wave.y, w: r.wave.w, h: r.timer.y + r.timer.h - r.wave.y };
+      },
+      // The strip with the portrait that hangs off its left end, which begins where the next-wave cards do.
+      boss: () => {
+        if (!shownChain(this.boss.root)) return null;
+        const r = topRects(this.ctx.layout);
+        return { x: r.preview.x, y: r.boss.y, w: r.boss.x + r.boss.w - r.preview.x, h: r.boss.h };
+      },
     });
 
     const battle = ctx.battle;
@@ -304,6 +322,7 @@ class Hud implements HudPart {
     });
     // Outside the tutorial (which teaches the merge itself) the first pair of identical cats earns one card.
     if (!lessons && !env.hints.has('merge')) {
+      env.on(battle.events, 'merge', () => env.hints.used('merge'));
       for (const type of ['summon', 'move', 'swap', 'merge', 'molt', 'awaken'] as const) env.on(battle.events, type, () => (this.twinsFrames = TWINS_WAIT));
     }
 
@@ -691,15 +710,18 @@ class Hud implements HudPart {
       this.twinsFrames = 0;
       return;
     }
-    const view = this.ctx.unitView((units[pair[0]] as NonNullable<(typeof units)[number]>).uid);
-    const other = this.ctx.unitView((units[pair[1]] as NonNullable<(typeof units)[number]>).uid);
-    if (!view || !other) {
+    const uids = pair.map((cell) => (units[cell] as NonNullable<(typeof units)[number]>).uid);
+    if (uids.some((uid) => !this.ctx.unitView(uid))) {
       this.twinsFrames--;
       return;
     }
     this.twinsFrames = 0;
     // The one hint that explains the merge rule goes before whatever else is waiting; it points at both cats of the pair.
-    this.env.hints.request('merge', view, false, true, other);
+    // Where the two stand now; nothing once either has left the board.
+    this.env.hints.request('merge', () => {
+      const cells = uids.map((uid) => this.ctx.battle.units.findIndex((u) => u?.uid === uid));
+      return cells.includes(-1) ? null : cellsRect(this.ctx, cells);
+    }, false, true);
   }
 
   // ───────────────────────── pause ─────────────────────────
@@ -828,8 +850,9 @@ class Hud implements HudPart {
   }
 
   resize(layout: BattleLayout): void {
-    // A bubble points at where its source was: after a re-layout it would point at nothing.
+    // A bubble points at where its source was: after a re-layout it would point at nothing. A card and its window come back in the new places.
     info.close();
+    this.hints.interrupt();
     this.layoutAll(layout);
     this.tutorial?.resize(layout);
     this.guide?.resize(layout);

@@ -1,8 +1,49 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+/** The words the laser card puts on its paper. The kit is faked just far enough to build the card: nothing here draws. */
+const words = vi.hoisted(() => [] as string[]);
+
+vi.mock('@/core/i18n', async (original) => ({
+  ...(await original<typeof import('@/core/i18n')>()),
+  t: (k: string, v?: Record<string, unknown>) => (v ? `${k}${JSON.stringify(v)}` : k),
+}));
+vi.mock('@/fx', () => ({ drawTargetMark: () => undefined }));
+vi.mock('../src/view/hud/kit', async () => {
+  const { Container } = await import('pixi.js');
+  return { enemyPortrait: () => new Container(), relicIcon: () => new Container(), unitPortrait: () => new Container() };
+});
+vi.mock('@/ui', async () => {
+  const { Container } = await import('pixi.js');
+  class Popup extends Container {
+    readonly body = new Container();
+    protected setContentSize(): void {}
+  }
+  class Panel extends Container {
+    readonly content = new Container();
+  }
+  class Button extends Container {
+    onTap(): void {}
+  }
+  return {
+    Popup,
+    Panel,
+    Button,
+    uiLabel: (text: string) => {
+      words.push(text);
+      return new Container();
+    },
+    Color: new Proxy({}, { get: () => 0 }),
+    drawIcon: () => new Container(),
+    drawDashedLine: () => undefined,
+    drawDashedRect: () => undefined,
+  };
+});
+
 import { LASER_COOLDOWN, LASER_DURATION, LASER_VULNERABLE } from '@/game';
 import { LASER_TOY, laserFacts, secondsText } from '@/view/hud/laserMath';
 import { ARM_HYSTERESIS, followedEnemy, GUIDE_ENEMIES, LaserGuideFlow, PLACE_PATIENCE, ridingArm, SEE_FOR, guideDue, type GuideWorld } from '@/view/hud/laserGuideFlow';
 import { CARD_PRESSES, LaserTeach } from '@/view/hud/laserTeach';
+import { LaserCard } from '@/view/hud/popups/LaserCard';
 
 const base = { duration: LASER_DURATION, cooldownTotal: LASER_COOLDOWN };
 
@@ -43,6 +84,20 @@ describe('the numbers on the laser card', () => {
     expect(secondsText(14.1)).toBe('14.1');
     expect(secondsText(0.30000000000000004)).toBe('0.3');
     expect(secondsText(12.0)).toBe('12');
+  });
+});
+
+describe('the training line on the laser card', () => {
+  const card = (level: number): string => {
+    words.length = 0;
+    new LaserCard({ battle: { laser: base, relics: [], init: { loadout: { training: { laser_cd: level } } } } } as never, false);
+    return words.join('\n');
+  };
+
+  it('says only what a level does while none is bought, and what the bought ones take off after that', () => {
+    expect(card(0)).toContain('hud.laserCard.trainPer{"cut":"0.3"}');
+    expect(card(0)).not.toContain('hud.laserCard.trainFx');
+    expect(card(2)).toContain('hud.laserCard.trainFx{"cut":"0.3","now":"0.6"}');
   });
 });
 

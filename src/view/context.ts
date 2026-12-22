@@ -71,10 +71,12 @@ export type PauseReason = 'user' | 'popup' | 'tutorial' | 'cutin' | 'system' | '
 /**
  * Gestures the field keeps from the player, set by the HUD (all off outside the tutorial run): `laser` while the laser button has not been brought in (a tap on the
  * road would fire what the player has not been shown), `sell` while a lesson holds the clock, except the lesson about selling (a cat dropped on the sell strip would end the lesson it is about).
+ * `card` is the other way round: a first-encounter card holds the battle, and the field still takes the touches its lit window lets through.
  */
 export interface GestureLocks {
   laser: boolean;
   sell: boolean;
+  card: boolean;
 }
 
 export interface BattleUiEvents {

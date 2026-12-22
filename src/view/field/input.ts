@@ -79,10 +79,10 @@ export class FieldInput {
     return this.env.ctx;
   }
 
-  /** Taps are ignored while anything else owns the screen (a lesson that holds the clock for the player's gesture, or the lab's pause, does not own it). */
+  /** Taps are ignored while anything else owns the screen (a lesson or a first-encounter card that holds the clock for the player's gesture, or the lab's pause, does not own it). */
   private blocked(): boolean {
     const { battle } = this.env;
-    return (this.ctx.paused && !this.ctx.touchHold) || battle.pending !== null || battle.phase === 'won' || battle.phase === 'lost' || battle.phase === 'choice';
+    return (this.ctx.paused && !this.ctx.touchHold && !this.ctx.locks.card) || battle.pending !== null || battle.phase === 'won' || battle.phase === 'lost' || battle.phase === 'choice';
   }
 
   private toField(e: FederatedPointerEvent): void {
@@ -121,7 +121,8 @@ export class FieldInput {
       } else {
         this.mode = 'cell';
       }
-    } else if (area === 'walkway' && !this.ctx.locks.laser) {
+    // Under a first-encounter card the battle stands still: its window may reach the road, and a touch there does not fire the laser.
+    } else if (area === 'walkway' && !this.ctx.locks.laser && !this.ctx.locks.card) {
       this.mode = 'laser';
       this.aim(x, y, true);
     } else {

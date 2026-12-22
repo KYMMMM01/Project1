@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FIELD_H } from '@/game/geometry';
 import type { BattleLayout } from '@/view/context';
-import { BUBBLE_MARGIN, overlapArea, placeBubble, placeCard, settleBubble, type BubbleFit } from '@/view/hud/bubbleMath';
+import { BUBBLE_MARGIN, overlapArea, placeBubble, placeNote, settleBubble, type BubbleFit } from '@/view/hud/bubbleMath';
 import { bottomRects, type Rect } from '@/view/hud/layoutMath';
 
 const W = 720;
@@ -93,7 +93,7 @@ describe('the lesson and first-encounter cards never leave the screen either', (
     for (const [name, target] of targets) {
       for (const h of [190, 280, 420]) {
         it(`${screen} (${safeTop}/${safeBottom}): a ${h} px card about ${name} stays inside the screen`, () => {
-          const fit = placeCard({ target, w: CARD_W, h, bounds, arrow: 22, panelTop, boardBottom: l.fieldY + FIELD_H });
+          const fit = placeNote({ target, w: CARD_W, h, bounds, arrow: 22, panelTop, avoid: [] });
           expect(fit.x).toBeGreaterThanOrEqual(BUBBLE_MARGIN - 1e-6);
           expect(fit.x + CARD_W).toBeLessThanOrEqual(W - BUBBLE_MARGIN + 1e-6);
           expect(fit.y).toBeGreaterThanOrEqual(bounds.y - 1e-6);

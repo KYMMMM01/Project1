@@ -1,7 +1,8 @@
 /**
  * First-encounter lessons: the card that explains a thing the first time the player meets it in a real run. A card is shown at
  * most once per player (taught when it is dismissed, or when the player does the thing it is about), never while a popup, a drag,
- * a staged banner or a tutorial lesson is going on, never two at once, and it holds the battle still while the player reads.
+ * a staged banner or a tutorial lesson is going on, never two at once, and it holds the battle still while the player reads. The screen dims
+ * round what the card is about (LessonBubble.ts), and the lit window follows it until it has come to rest (spotMath.ts `SpotSettle`).
  * A refused command is explained next to the control that was pressed, as one of the battle's information bubbles (src/view/info.ts).
  */
 import type { Container } from 'pixi.js';
@@ -9,11 +10,12 @@ import { t } from '@/core/i18n';
 import type { GuideProgress } from '@/guide';
 import { topicTeach, topicTitle } from '@/guide';
 import { info } from '../info';
-import { unionRect } from './bubbleMath';
+import type { Weighted } from './bubbleMath';
 import type { HintBubble } from './HintBubble';
 import type { BubbleSpec, LessonBubble } from './LessonBubble';
 import type { Rect } from './layoutMath';
 import type { HintId } from './policy';
+import { MEASURE_EVERY, NO_SPOT, shift, SpotSettle, STILL } from './spotMath';
 
 /** A refusal is a sentence, not a lesson: it leaves sooner than an enemy's card. */
 export const EXPLAIN_FOR = 2.6;
@@ -22,22 +24,28 @@ const GAP = 7;
 const CARD_W = 640;
 const CARD_TILE = 120;
 
+/**
+ * What a card is about: a thing on screen, or (for cells, a ring, a pair of cats) a question put to the board each time: where is it now, in
+ * scene space, or null when it is not there.
+ */
+export type CardTarget = Container | (() => Rect | null);
+
 interface Pending {
   id: HintId;
-  target: Container;
-  /** A second thing the card is about (the other cat of a pair): the card points at both and keeps off neither. */
-  also: Container | null;
+  target: CardTarget;
   /** Points at a button of the selection bar: shown only while a cat is selected (every other card waits for the selection to close). */
   onSelection: boolean;
 }
 
-/** The card of a first-encounter topic, pointing at `target` (a rectangle in scene space). */
-export function encounterCard(id: HintId, target: Rect): BubbleSpec {
+/** The card of a first-encounter topic, lighting `target` (a rectangle in scene space) and keeping off `avoid`. */
+export function encounterCard(id: HintId, target: Rect, avoid: readonly Weighted[]): BubbleSpec {
   return {
     topic: id,
     title: topicTitle(id),
     text: topicTeach(id),
     target,
+    avoid,
+    lit: true,
     width: CARD_W,
     tile: CARD_TILE,
     buttons: [
@@ -51,6 +59,8 @@ export function encounterCard(id: HintId, target: Rect): BubbleSpec {
 export interface HintHost {
   bubble: HintBubble;
   card: LessonBubble;
+  /** What a card beside its target keeps off (the HUD's list for its bubbles). */
+  keep(): readonly Weighted[];
   /** Holds the battle still until the returned function is called. */
   hold(): () => void;
   /** Open the guidebook on a topic (the card's "more" button). */
@@ -74,6 +84,11 @@ export function onScreen(c: Container): boolean {
   return b.width > 0 && b.height > 0;
 }
 
+/** A target that will never be on screen again. */
+function gone(target: CardTarget): boolean {
+  return typeof target !== 'function' && target.destroyed;
+}
+
 export class Hints {
   private readonly queue: Pending[] = [];
   private host: HintHost | null = null;
@@ -81,6 +96,10 @@ export class Hints {
   private holdoff = 0;
   private live: Pending | null = null;
   private release: (() => void) | null = null;
+  /** The card on screen: what it was last laid against, the measure of where its target is, and the time to the next look. */
+  private shown: Rect = NO_SPOT;
+  private readonly settle = new SpotSettle();
+  private measure = 0;
   /**
    * While set, only these topics may ask for a card (the tutorial run teaches the rest itself). The filter ends the
    * moment the lessons do: a player who skips them mid-run gets every card from then on, in that same run. A lesson that is given up on
@@ -114,15 +133,15 @@ export class Hints {
    * Ask for a card on `target`; ignored when the player has been taught it or it is already waiting. `first`
    * puts it at the front of the queue and sends a card that is up right now back to wait its turn.
    */
-  request(id: HintId, target: Container, onSelection = false, first = false, also: Container | null = null): void {
+  request(id: HintId, target: CardTarget, onSelection = false, first = false): void {
     if (this.only && !this.progress.skipped && !this.only.has(id)) return;
     if (this.progress.isSeen(id) || this.queue.some((q) => q.id === id) || this.live?.id === id) return;
     if (!first) {
-      this.queue.push({ id, target, also, onSelection });
+      this.queue.push({ id, target, onSelection });
       return;
     }
     if (this.live && !this.live.onSelection) this.interrupt();
-    this.queue.unshift({ id, target, also, onSelection });
+    this.queue.unshift({ id, target, onSelection });
   }
 
   /** The tutorial gave up on the lesson of `id` (the player ignored it, or its moment passed): the topic may ask for its card from now on. */
@@ -163,7 +182,8 @@ export class Hints {
     if (this.holdoff > 0) this.holdoff -= dt;
     if (this.live) {
       // An information bubble (an enemy card the player pressed) is the answer to a tap: the lesson steps aside for it.
-      if (!allowed || bubbleInTheWay(info.visible, info.sticky) || this.live.onSelection !== selecting || this.live.target.destroyed) this.interrupt();
+      if (!allowed || bubbleInTheWay(info.visible, info.sticky) || this.live.onSelection !== selecting || gone(this.live.target)) this.interrupt();
+      else this.follow(dt, this.live);
       return;
     }
     if (this.quiet > 0) this.quiet -= dt;
@@ -172,25 +192,54 @@ export class Hints {
     const next = at >= 0 ? this.queue.splice(at, 1)[0] : undefined;
     if (!next) return;
     // A card must point at something the player can see (a part not revealed yet is silently dropped).
-    if (!onScreen(next.target) || this.progress.isSeen(next.id)) return;
-    this.open(this.host, next);
+    const rect = this.rectOf(this.host, next.target);
+    if (!rect || this.progress.isSeen(next.id)) return;
+    this.open(this.host, next, rect);
   }
 
-  private open(host: HintHost, hint: Pending): void {
+  private rectOf(host: HintHost, target: CardTarget): Rect | null {
+    if (typeof target === 'function') return target();
+    return onScreen(target) ? host.bubble.boundsOf(target) : null;
+  }
+
+  private open(host: HintHost, hint: Pending, rect: Rect): void {
     info.close();
-    let box: Rect = host.bubble.boundsOf(hint.target);
-    if (hint.also) box = unionRect(box, host.bubble.boundsOf(hint.also));
+    this.settle.reset();
+    this.measure = 0;
+    this.lay(host, hint, rect, true);
+    this.release = host.hold();
+    this.live = hint;
+  }
+
+  /** The card and its window for `rect`; `pop` false moves a card that is already up. */
+  private lay(host: HintHost, hint: Pending, rect: Rect, pop: boolean): void {
+    this.shown = rect;
     host.card.show(
-      encounterCard(hint.id, box),
+      encounterCard(hint.id, rect, host.keep()),
       (i) => {
         const more = i === 1;
         this.progress.markTaught(hint.id);
         this.close();
         if (more) host.openGuide(hint.id);
       },
+      pop,
     );
-    this.release = host.hold();
-    this.live = hint;
+  }
+
+  /**
+   * The target of the card on screen, a few times a second: the lit window follows it (nothing is drawn while it stands), and the card moves
+   * once it has come to rest elsewhere (a control or a cat that was still popping in).
+   */
+  private follow(dt: number, hint: Pending): void {
+    this.measure -= dt;
+    const host = this.host;
+    if (this.measure > 0 || !host) return;
+    this.measure = MEASURE_EVERY;
+    const rect = this.rectOf(host, hint.target) ?? NO_SPOT;
+    const plan = this.settle.step(rect);
+    if (plan === 'keep') return;
+    if (plan === 'lay' && shift(this.shown, rect) >= STILL) this.lay(host, hint, rect, false);
+    else host.card.light(rect);
   }
 
   /** The card is done with: it goes, the battle runs on, and the next one waits a moment. */
@@ -202,8 +251,8 @@ export class Hints {
     this.quiet = GAP;
   }
 
-  /** A popup, drag or result screen took over: the card goes away and comes back later, unseen. */
-  private interrupt(): void {
+  /** A popup, drag, result screen or new screen size took over: the card goes away and comes back later, unseen. */
+  interrupt(): void {
     const hint = this.live;
     if (!hint) return;
     this.host?.card.hide();
@@ -211,7 +260,7 @@ export class Hints {
     this.release = null;
     this.live = null;
     this.quiet = 1;
-    if (!hint.target.destroyed) this.queue.unshift(hint);
+    if (!gone(hint.target)) this.queue.unshift(hint);
   }
 
   destroy(): void {

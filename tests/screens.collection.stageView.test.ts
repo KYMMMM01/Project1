@@ -1,4 +1,4 @@
-import { Rectangle, Sprite, Texture, type Container } from 'pixi.js';
+import { Container, Rectangle, Sprite, Texture } from 'pixi.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** What the reveal asks of the game, the audio, the effects and the kit, faked just far enough to play it through: nothing here draws. */
@@ -13,6 +13,18 @@ const kit = vi.hoisted(() => ({
   keys: [] as Array<(e: { key: string; preventDefault: () => void }) => void>,
   removedKeys: 0,
   popup: null as unknown as Container,
+  backs: [] as Array<{ fn: () => boolean; first: boolean }>,
+  holds: 0,
+}));
+
+vi.mock('@/ui/backGesture', () => ({
+  backGesture: () => ({
+    onBack: (fn: () => boolean, first = false) => void kit.backs.push({ fn, first }),
+    hold: () => {
+      kit.holds++;
+      return () => void kit.holds--;
+    },
+  }),
 }));
 
 vi.mock('@/core/game', async () => {
@@ -118,7 +130,7 @@ vi.mock('@/ui', async (original) => {
 
 import { putTex } from '@/core/assets';
 import { uiTweens } from '@/core/tween';
-import { motion } from '@/ui';
+import { motion, popups } from '@/ui';
 import '@/meta/strings';
 import '../src/screens/shop/strings';
 import { stageColors } from '../src/screens/shop/chestLight';
@@ -266,6 +278,42 @@ describe('the chest reveal, played in a fake game', () => {
     expect(kit.acked).toEqual([7]);
     expect(kit.popup.children).toHaveLength(0);
     expect(kit.removedKeys).toBe(1);
+  });
+
+  it('holds the system Back gesture: the first Back skips to the end, the next leaves, and nothing is held afterwards', async () => {
+    const reveals = kit.backs.filter((b) => b.first);
+    expect(reveals).toHaveLength(1);
+    const back = (): boolean => (reveals[0] as { fn: () => boolean }).fn();
+    expect(back()).toBe(false);
+    const w = watch(playChestReveal([result(11)]));
+    expect(kit.holds).toBe(1);
+    run(0.5);
+    expect(back()).toBe(true);
+    expect(kit.acked).toEqual([11]);
+    run(1);
+    expect(back()).toBe(true);
+    run(1);
+    await Promise.resolve();
+    expect(w.settled()).toBe(1);
+    expect(kit.holds).toBe(0);
+    expect(back()).toBe(false);
+  });
+
+  it('leaves Back to a popup that lies over it, not to one under it', () => {
+    const back = (): boolean => (kit.backs.find((b) => b.first) as { fn: () => boolean }).fn();
+    const under = kit.popup.addChild(new Container());
+    void playChestReveal([result(12)]);
+    const root = kit.popup.children[1] as Container;
+    const top = vi.spyOn(popups, 'top', 'get');
+    top.mockReturnValue(kit.popup.addChild(new Container()) as never);
+    expect(back()).toBe(false);
+    expect(kit.acked).toEqual([]);
+    top.mockReturnValue(under as never);
+    expect(back()).toBe(true);
+    expect(kit.acked).toEqual([12]);
+    top.mockRestore();
+    root.destroy({ children: true });
+    under.destroy();
   });
 
   it('answers every event on the frame it falls due: the thud on the landing, the chime on the promotion, the creak before the pop, no sound from nowhere', () => {

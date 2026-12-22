@@ -105,6 +105,13 @@ describe('next synergy step', () => {
     expect(nextTierGoal(4)).toBeNull();
     expect(nextTierGoal(5)).toBeNull();
   });
+
+  it('asks for one cat where the purebred ribbon\'s extra kind comes with it, and counts that kind once', () => {
+    expect(nextTierGoal(0, 1)).toEqual({ tier: 1, missing: 1 });
+    // From the first cat on `distinct` already holds the extra kind.
+    expect(nextTierGoal(2, 1)).toEqual({ tier: 2, missing: 1 });
+    expect(nextTierGoal(0, 0)).toEqual({ tier: 1, missing: 2 });
+  });
 });
 
 describe('best cat of a run', () => {

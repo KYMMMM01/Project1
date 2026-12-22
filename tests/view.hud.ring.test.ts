@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { Container } from 'pixi.js';
 import { unitDef, unitRarityIndex, type UnitId } from '@/game';
 import { TICK } from '@/game/data/balance';
 import { CELL_H, CELL_W, cellCenterX, cellCenterY } from '@/game/geometry';
@@ -146,16 +145,14 @@ describe('where the lesson falls in the tutorial run', () => {
 });
 
 /** A stand-in for the HUD's environment: just what the watcher reads. */
-function fakeEnv(opts: { spOn: boolean; units: Array<{ uid: number; id: UnitId; sp: number } | null>; seen?: boolean; ring?: boolean; view?: boolean }) {
+function fakeEnv(opts: { spOn: boolean; units: Array<{ uid: number; id: UnitId; sp: number } | null>; seen?: boolean; view?: boolean }) {
   const requests: Array<{ id: string; target: unknown }> = [];
-  const ringNode = { name: 'ring' } as unknown as Container;
-  const view = { getChildByLabel: (label: string) => (label === 'sp-ring' && opts.ring !== false ? ringNode : null) } as unknown as Container;
   const env = {
     battle: { spOn: opts.spOn, units: opts.units },
     hints: { has: () => opts.seen === true, request: (id: string, target: unknown) => requests.push({ id, target }) },
-    ctx: { unitView: () => (opts.view === false ? null : view) },
+    ctx: { unitView: () => (opts.view === false ? null : {}), toSceneX: (x: number) => x, toSceneY: (y: number) => y },
   } as unknown as EnvImpl;
-  return { env, requests, ringNode, view };
+  return { env, requests };
 }
 
 describe('the first-encounter card for a run that is not the tutorial\'s own', () => {
@@ -166,17 +163,16 @@ describe('the first-encounter card for a run that is not the tutorial\'s own', (
     return out;
   };
 
-  it('asks for the card of the skills\' topic, pointing at the ring itself', () => {
-    const { env, requests, ringNode } = fakeEnv({ spOn: true, units: units(cats) });
+  it('asks for the card of the skills\' topic, lighting the ring itself, and nothing once the cat is gone', () => {
+    const list = units(cats);
+    const { env, requests } = fakeEnv({ spOn: true, units: list });
     new RingWatch(env).update(0.016);
-    expect(requests).toEqual([{ id: 'sp_skill', target: ringNode }]);
+    expect(requests.map((r) => r.id)).toEqual(['sp_skill']);
+    const target = requests[0]?.target as () => unknown;
+    expect(target()).toEqual(ringBox(2));
+    list[2] = null;
+    expect(target()).toBeNull();
     expect(RING_TOPIC).toBe('sp_skill');
-  });
-
-  it('points at the cat when the ring has not been hung on it yet', () => {
-    const { env, requests, view } = fakeEnv({ spOn: true, units: units(cats), ring: false });
-    new RingWatch(env).update(0.016);
-    expect(requests).toEqual([{ id: 'sp_skill', target: view }]);
   });
 
   it('asks for nothing in a battle without skills, however full a gauge looks', () => {

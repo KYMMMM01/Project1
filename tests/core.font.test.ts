@@ -38,10 +38,10 @@ const covered = (ch: string): boolean => kr.has(ch.codePointAt(0) as number) || 
 
 /**
  * Symbols that neither Jua nor Lilita One has, so the browser draws them from a system font (src/view/glyphs.ts warms that font up).
- * Today: the arrow of the guide, the codex and the result page, and the circled 1 and 2 of two guide titles. A new symbol in a string is a
+ * Today: the arrow of the guide, the codex and the result page. A new symbol in a string is a
  * decision: draw it in a face the game carries (a plain ">" or "1)"), or add it here knowing it will look different.
  */
-const SYSTEM_GLYPHS = '→①②';
+const SYSTEM_GLYPHS = '→';
 
 const STRING_MODULES = [
   'codex/strings.ts', 'game/data/strings.ts', 'game/data/stringsGame.ts', 'guide/strings.ts', 'meta/strings.ts', 'platform/adapters/devOverlay.ts',

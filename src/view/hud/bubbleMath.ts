@@ -1,7 +1,7 @@
 /**
  * Where a speech bubble goes. One root decides every bubble of the battle (the hint and info bubbles, the lesson and first-encounter
  * cards): `settleBubble` puts the body on the side of its tip that has room, slides it along the screen edge, and moves the tail so it
- * still ends on the tip. `placeBubble` (which side hides less) and `placeCard` (which half of the screen a lesson lies on) only choose
+ * still ends on the tip. `placeBubble` (which side hides less) and `placeNote` (a lesson's bubble beside its target) only choose
  * where to start. Pure, so the rules are unit tested; the bubbles themselves are HintBubble.ts and LessonBubble.ts.
  */
 import type { Rect } from './layoutMath';
@@ -113,51 +113,37 @@ export function placeBubble(s: BubbleSpec): BubbleFit {
   return strip(takeAbove ? above : below);
 }
 
-export interface CardSpec {
-  /** What the lesson points at. */
+export interface NoteSpec {
+  /** What the lesson points at (the lit window). */
   target: Rect;
   w: number;
   h: number;
   bounds: Rect;
   arrow: number;
-  /** Top edge of the bottom panel, and bottom edge of the board. */
+  /** Top edge of the bottom panel. */
   panelTop: number;
-  boardBottom: number;
+  avoid: readonly Weighted[];
 }
 
-/** Gap between a card lying over the board and the panel under it, beyond its tail. */
-const CARD_EDGE = 6;
-/** How far a card lying over the sheet may sit below the panel's top edge: the summon button starts at 284, and a card never covers it. */
+/** Gap between a bubble lying over the board and the panel under it, beyond its tail. */
+const NOTE_EDGE = 6;
+/** How far a note about the board may reach below the panel's top edge: the summon button starts at 284, and a note never covers it. */
 const SHEET_ROOM = 280;
-/** How far above the panel a card over the sheet may reach on a tall screen, so it stays near the board it explains. */
-const SHEET_REACH = 150;
 
 /**
- * Where a lesson card goes: on the half of the screen its target is not on. A lesson about a control of the bottom panel puts its card over
- * the board, just above the panel (tail down), so the control and its neighbours stay in sight; a lesson about the board or the top row puts
- * it over the sheet, right under the board (tail up), so the cats and the lane stay in sight. The spotlight and the hand do the exact pointing.
+ * Where a lesson's bubble goes (the tutorial's notes and the first-encounter cards): right beside what it points at, so the eye does not
+ * travel. About a control of the bottom panel it lies just above the panel, tail down, so the control and its neighbours stay in sight; about
+ * the board or the top row it lies above or below its target, whichever side hides less of `avoid` (the cats, the controls, the lane), and
+ * never reaches down onto the summon button.
  */
-export function placeCard(s: CardSpec): BubbleFit {
-  const { target, w, h, bounds, arrow, panelTop, boardBottom } = s;
-  const cx = target.x + target.w / 2;
+export function placeNote(s: NoteSpec): BubbleFit {
+  const { target, w, h, bounds, arrow, panelTop, avoid } = s;
   if (target.y + target.h / 2 >= panelTop) {
-    const fit = settleBubble(cx, panelTop - CARD_EDGE, true, w, h, bounds, arrow);
-    // The panel's top edge is out of reach (a card taller than the room over the board): the card lies below its target instead.
+    const cx = target.x + target.w / 2;
+    const fit = settleBubble(cx, panelTop - NOTE_EDGE, true, w, h, bounds, arrow);
+    // The panel's top edge is out of reach (a bubble taller than the room over the board): it lies below its target instead.
     return strip(fit.ok ? fit : better(fit, settleBubble(cx, target.y + target.h, false, w, h, bounds, arrow)));
   }
-  const tip = Math.min(panelTop - 20, Math.max(boardBottom - 10, panelTop - SHEET_REACH), panelTop + SHEET_ROOM - h - arrow);
-  const fit = settleBubble(cx, tip, false, w, h, bounds, arrow);
-  return strip(fit.ok ? fit : better(fit, settleBubble(cx, target.y, true, w, h, bounds, arrow)));
-}
-
-/**
- * Where a tutorial note goes: right beside what it points at, so the eye does not travel. A note about a control of the bottom panel lies
- * just above the panel as a card does; a note about the board or the top row lies above or below its target, whichever side hides less of
- * `avoid` (the cats, the controls, the lane), and never reaches down onto the summon button.
- */
-export function placeNote(s: CardSpec & { avoid: readonly Weighted[] }): BubbleFit {
-  const { target, w, h, bounds, arrow, panelTop, avoid } = s;
-  if (target.y + target.h / 2 >= panelTop) return placeCard(s);
   const floor = Math.min(bounds.y + bounds.h, panelTop + SHEET_ROOM);
   return placeBubble({ target, w, h, bounds: { ...bounds, h: floor - bounds.y }, arrow, prefer: 'below', avoid });
 }

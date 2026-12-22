@@ -1,17 +1,17 @@
 /**
  * The paper speech bubble of the lessons: the topic's picture on a small tile, its words, and up to two buttons. The tutorial
  * uses it as a short note (two lines and, for a read-only lesson, "got it"); the first-encounter lessons use it as a card (title,
- * teaching text, "got it" and "more in the guidebook"). A card lies over the half of the screen its target is not on (bubbleMath.ts `placeCard`);
- * a tutorial note lies right beside its target (`placeNote`).
+ * teaching text, "got it" and "more in the guidebook"). Either lies right beside its target (bubbleMath.ts `placeNote`). A card also dims the
+ * screen as a lesson does and lights what it is about (SpotWindow.ts); a note's window is the tutorial's own.
  */
 import { Container, Graphics } from 'pixi.js';
 import { Ease } from '@/core/tween';
 import { illustration, topicDef, type TopicId } from '@/guide';
 import { balanceWrap, Button, drawSpeechBubble, motion, paperSeed, popIn, TweenBag, uiLabel } from '@/ui';
 import type { HudEnv } from './env';
-import { FIELD_H } from '@/game/geometry';
-import { BUBBLE_MARGIN, placeCard, placeNote, type Weighted } from './bubbleMath';
-import { bottomRects, type Rect } from './layoutMath';
+import { BUBBLE_MARGIN, placeNote, type Weighted } from './bubbleMath';
+import { bottomRects, cardWindow, type Rect } from './layoutMath';
+import { SpotWindow } from './SpotWindow';
 
 const PAD = 20;
 const ARROW = 22;
@@ -33,8 +33,10 @@ export interface BubbleSpec {
   /** Side of the picture's tile. */
   tile: number;
   buttons: readonly BubbleButton[];
-  /** Given (the tutorial's notes): the bubble lies right beside its target, keeping off these (`placeNote`); without, it is a card on the other half (`placeCard`). */
-  avoid?: readonly Weighted[];
+  /** What the bubble keeps off beside its target (the HUD's list: the cats, the controls, the lane). */
+  avoid: readonly Weighted[];
+  /** A first-encounter card: the screen dims round the target, and only the lit window and the card take a touch. */
+  lit?: boolean;
 }
 
 export class LessonBubble {
@@ -44,6 +46,8 @@ export class LessonBubble {
   private readonly exitBag = new TweenBag();
   private readonly shakeBag = new TweenBag();
   private readonly leaving = new Set<Container>();
+  /** The dim and window under a card, made for the first one; a tap on the dim shakes the card. */
+  private spot: SpotWindow | null = null;
   /** Where the bubble's body stands (x), the line a shake swings about. */
   private baseX = 0;
 
@@ -77,8 +81,16 @@ export class LessonBubble {
     const h = PAD * 2 + contentH + (rowH > 0 ? 18 + rowH : 0);
     const l = this.env.layout();
     const bounds: Rect = { x: 0, y: l.safeTop + BUBBLE_MARGIN, w: l.w, h: l.h - l.safeBottom - l.safeTop - BUBBLE_MARGIN * 2 };
-    const card = { target: spec.target, w: W, h, bounds, arrow: ARROW, panelTop: bottomRects(l).top, boardBottom: l.fieldY + FIELD_H };
-    const fit = spec.avoid ? placeNote({ ...card, avoid: spec.avoid }) : placeCard(card);
+    // A card stands beside its lit window; with nothing to light it stands by the target itself and blocks nothing.
+    let target = spec.target;
+    if (spec.lit) {
+      this.spot ??= new SpotWindow(() => this.shake());
+      // Over whatever has joined the layer since the last card, under this one.
+      this.layer.addChild(this.spot.root);
+      const hole = this.light(spec.target);
+      if (hole.w > 0) target = hole;
+    }
+    const fit = placeNote({ target, w: W, h, bounds, arrow: ARROW, panelTop: bottomRects(l).top, avoid: spec.avoid });
     const bodyY = fit.above ? -fit.tail - h : fit.tail;
     const g = new Graphics();
     drawSpeechBubble(g, -fit.tailX, bodyY, W, h, {
@@ -127,6 +139,14 @@ export class LessonBubble {
     if (pop && !motion.reduced) popIn(this.bag, view, { from: 0.7, duration: 0.18, overshoot: 2 });
   }
 
+  /** The card's lit window moves to `target` (it is still arriving, or has gone: no size, no dim); the card stays where it lies. */
+  light(target: Rect): Rect {
+    const l = this.env.layout();
+    const hole = cardWindow(target, l);
+    this.spot?.draw(hole, true, l);
+    return hole;
+  }
+
   /** A touch landed on the dim round the lit window (it takes none): the bubble shakes a little, so the game does not look frozen. */
   shake(): void {
     const view = this.view;
@@ -150,6 +170,7 @@ export class LessonBubble {
     this.shakeBag.killAll();
     this.view = null;
     this.box = null;
+    this.spot?.hide();
     if (!view || view.destroyed) return;
     if (!animate || motion.reduced) {
       view.destroy({ children: true });
@@ -175,6 +196,8 @@ export class LessonBubble {
 
   destroy(): void {
     this.hide(false);
+    this.spot?.destroy();
+    this.spot = null;
     this.exitBag.killAll();
     this.shakeBag.killAll();
     for (const v of this.leaving) v.destroy({ children: true });
