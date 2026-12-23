@@ -139,6 +139,27 @@ describe('system Back gesture', () => {
     expect(calls).toEqual(['popups', 'popups', 'page']);
   });
 
+  it('runs a handler registered as first ahead of the ones already there, and passes on what it leaves', () => {
+    const port = fakePort();
+    const back = new BackGesture(port);
+    const calls: string[] = [];
+    let covering = true;
+    back.onBack(() => {
+      calls.push('popups');
+      return true;
+    });
+    back.onBack(() => {
+      calls.push('reveal');
+      return covering;
+    }, true);
+    back.hold();
+    port.pop();
+    expect(calls).toEqual(['reveal']);
+    covering = false;
+    port.pop();
+    expect(calls).toEqual(['reveal', 'reveal', 'popups']);
+  });
+
   it('pushes the entry again when something is still open after a Back, so the next Back works too', () => {
     const port = fakePort();
     const back = new BackGesture(port);

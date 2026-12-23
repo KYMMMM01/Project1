@@ -9,9 +9,10 @@ import { Fx, fxTex, screenFx, type EmitDef } from '@/fx';
 import { profile } from '@/meta';
 import { CHEST_RARITIES, type ChestRarity, type ChestResult } from '@/meta/types';
 import {
-  backOut, Button, Color, countUpDuration, countUpValue, drawFloor, formatCount, motion, PaperLabel, Rarity, rarityName,
+  backOut, Button, Color, countUpDuration, countUpValue, drawFloor, formatCount, motion, PaperLabel, popups, Rarity, rarityName,
   tapeStrip, TweenBag, type TapeName,
 } from '@/ui';
+import { backGesture } from '@/ui/backGesture';
 import { flipPose, flyPose, newCardPose, risePose, shadePose, showPose, STAGE_GAP, stageScale, stageX, wobblePose } from './cardMotion';
 import { stageColors, Sunburst, type StageColors } from './chestLight';
 import { crownLift, newPose, popPose, shakeOffset, windupPose } from './chestPose';
@@ -127,6 +128,13 @@ interface Slot {
 }
 
 /**
+ * The reveal on screen, for the system Back gesture. Its handler goes ahead of the popups' and the pages' (registered when `@/ui`
+ * loaded): the reveal covers whatever was open before it.
+ */
+let live: ChestReveal | null = null;
+backGesture().onBack(() => live?.handleBack() ?? false, true);
+
+/**
  * Full-screen chest opening. The result is already decided and stored by the meta layer; this only replays it, and the order and
  * timing come from `RevealFlow`, which this class feeds frame times and taps and whose events it answers on the very frame they fall due
  * (a sound, a haptic, a shake and the picture all happen together). Nothing on screen says what is inside: the chest drops onto a plain
@@ -161,6 +169,8 @@ class ChestReveal {
   private readonly summary = new Container();
   private readonly summaryLines: number;
   private readonly onKey: (e: KeyboardEvent) => void;
+  /** The system Back gesture stays on a history entry of its own while the reveal is up (see ui/backGesture.ts). */
+  private readonly releaseBack: () => void;
   private readonly stage: ChestStage;
   private readonly burst: Sunburst;
   /** The second ring of rays of the top rank's show, turning the other way. */
@@ -253,10 +263,11 @@ class ChestReveal {
     this.onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
-      if (this.finished) this.leave();
-      else this.skipToEnd();
+      this.dismiss();
     };
     window.addEventListener('keydown', this.onKey);
+    live = this;
+    this.releaseBack = backGesture().hold();
     this.start();
   }
 
@@ -565,6 +576,20 @@ class ChestReveal {
   private onTap(): void {
     if (this.finished || this.leaving) return;
     this.flow.tap();
+  }
+
+  /** Escape and Back: to the end while the chest is opening, out of the screen once it is finished. */
+  private dismiss(): void {
+    if (this.finished) this.leave();
+    else this.skipToEnd();
+  }
+
+  /** The system Back gesture. A popup that opened over the reveal takes it instead. */
+  handleBack(): boolean {
+    const top = popups.top;
+    if (top && game.popupLayer.getChildIndex(top) > game.popupLayer.getChildIndex(this.root)) return false;
+    this.dismiss();
+    return true;
   }
 
   /* ------------------------------------------------------------------ events */
@@ -1240,6 +1265,8 @@ class ChestReveal {
     if (this.tornDown) return;
     this.tornDown = true;
     window.removeEventListener('keydown', this.onKey);
+    this.releaseBack();
+    if (live === this) live = null;
     this.offUpdate();
     this.offResize();
     this.bag.killAll();

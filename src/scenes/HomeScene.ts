@@ -33,7 +33,7 @@ const HOME_BAKE_HOLD_MS = 2500;
 const BADGE_POLL = 1;
 const REFRESH_POLL = 60;
 /** Where the shop's "+" buttons lead: the section that sells each currency. */
-const SHOP_SECTION: Record<CurrencyKind, string> = { gold: 'daily', gems: 'gems', tickets: 'daily' };
+const SHOP_SECTION: Record<CurrencyKind, string> = { gold: 'daily', gems: 'gems', tickets: 'tickets' };
 
 /**
  * The home screen: the wooden floor, the top bar (level, currencies, settings), the five tabs and

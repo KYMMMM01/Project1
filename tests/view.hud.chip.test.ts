@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIELD_H } from '@/game/geometry';
-import { placeCard, overlapArea } from '@/view/hud/bubbleMath';
+import { placeNote, overlapArea } from '@/view/hud/bubbleMath';
 import {
   CHIP_CEIL_GAP, CHIP_FADE, CHIP_GAP, CHIP_H, CHIP_HALF_W, CHIP_MAX, CHIP_SECONDS, CHIP_YIELD, chipAlpha, chipCeiling, chipColumn, chipFits, chipLifeLeft, chipRays, chipRise,
   chipScale, chipTop, chipWidth,
@@ -77,12 +76,11 @@ describe('result chips make way for what lies over them', () => {
   });
 
   it('keeps every chip of every rank off a lesson note, wherever the lesson puts it, on a short and a tall screen', () => {
-    // The targets a lesson can point at, as rectangles of the real layout: a card over the board for a bottom control, over the sheet for the rest.
+    // The targets a lesson can point at, as rectangles of the real layout: a note over the board for a bottom control, beside the target for the rest.
     for (const h of [1280, 1600]) {
       const l = computeBattleLayout(720, h, 0, 0);
       const rows = bottomRects(l);
       const originY = rows.top + rows.summonY - 112;
-      const boardBottom = l.fieldY + FIELD_H;
       const bounds: Rect = { x: 0, y: 14, w: 720, h: h - 28 };
       const targets: Rect[] = [
         rect(210, rows.top + rows.summonY - 70, 300, 140), // summon
@@ -94,7 +92,7 @@ describe('result chips make way for what lies over them', () => {
       ];
       for (const target of targets) {
         for (const noteH of [132, 170, 230]) {
-          const fit = placeCard({ target, w: 620, h: noteH, bounds, arrow: 22, panelTop: rows.top, boardBottom });
+          const fit = placeNote({ target, w: 620, h: noteH, bounds, arrow: 22, panelTop: rows.top, avoid: [] });
           const note: Rect = { x: fit.x, y: fit.y, w: 620, h: noteH };
           const ceiling = chipCeiling(originY, 360, note, null, null, null);
           for (let tier = 0; tier < 5; tier++) {

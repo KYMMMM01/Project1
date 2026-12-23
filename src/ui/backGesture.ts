@@ -4,7 +4,7 @@
  * the browser leaves the page, or closes the installed app, while a popup is still open.
  *
  * While anything Back can dismiss is open (a popup, a full-screen page) the page sits on one extra
- * history entry of its own. Back pops that entry; the handlers run (popups first, then pages) and, if
+ * history entry of its own. Back pops that entry; the handlers run (a chest reveal, popups, then pages) and, if
  * something is still open afterwards, the entry is pushed again so the next Back works too. When the
  * last overlay is closed by a button instead, the spare entry is popped quietly so the first Back from
  * the home screen means "leave", as the player expects.
@@ -43,9 +43,13 @@ export class BackGesture {
 
   constructor(private readonly port: HistoryPort) {}
 
-  /** Register a consumer. Handlers run in registration order until one returns true. */
-  onBack(fn: BackHandler): void {
-    this.handlers.push(fn);
+  /**
+   * Register a consumer. Handlers run in registration order until one returns true; `first` puts this one ahead of those already there
+   * (a full screen that covers popups and pages that were open before it).
+   */
+  onBack(fn: BackHandler, first = false): void {
+    if (first) this.handlers.unshift(fn);
+    else this.handlers.push(fn);
   }
 
   /** Something Back can dismiss is now open. Call the returned function when it is gone. */

@@ -261,8 +261,10 @@ export class ClassChip extends Container {
         this.ring.alpha = 0.9 * (1 - k);
         this.ring.scale.set(lerp(0.8, 1.9, k));
       },
+      // Back to its own size: a ring left grown is unseen but still counts in the chip's bounds, which a lesson's window is measured by.
       onComplete: () => {
         this.ring.alpha = 0;
+        this.ring.scale.set(1);
       },
     });
   }

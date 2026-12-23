@@ -317,6 +317,10 @@ export function laserFace(ring: Rect): { centre: Point; faceR: number; glyphR: n
   return { centre: { x: ring.x + ring.w / 2, y: ring.y + ring.h / 2 }, faceR: (LASER_FACE / 2) * k, glyphR: (LASER_GLYPH / 2) * k };
 }
 
+/** A lesson's lit window: this much round its target on every side, its half sizes on this grid. */
+export const SPOT_MARGIN = 18;
+export const SPOT_GRID = 12;
+
 /**
  * The tutorial's spotlight window round `r`: `margin` on every side about the control's own centre (so the insets left and right, top and bottom
  * are equal), the half sizes rounded up to `grid` (a button that breathes does not change the window on every beat) and held inside the screen.
@@ -346,6 +350,41 @@ export function currencyTop(l: BattleLayout): number {
 
 /** Half the height of the fish and purr pills. */
 const CURRENCY_HALF = 38;
+
+/**
+ * A card's window sits this much round its target, on this fine a grid: what a card is about has neighbours 8 to 12 px away (the speed button over the boss strip,
+ * the buttons of the selection bar), and the tutorial's wider margin lights parts of them.
+ */
+const CARD_MARGIN = 6;
+const CARD_GRID = 2;
+/** Screen left round a card's window at every edge, so its dashed line is never cut off. */
+const SPOT_EDGE = 6;
+/** How far a window stops from the column line, or from the next-wave cards: half the dashed line and a little. */
+const GUTTER = 3;
+
+/**
+ * The lit window of a first-encounter card round `r`: the tutorial's window drawn tighter, held a little inside the screen and off what lies close to the
+ * target without being it (the counters under the class chips; the wave label and the next-wave cards, 8 px apart). No size: nothing to light.
+ */
+export function cardWindow(r: Rect, l: BattleLayout): Rect {
+  const none = { x: 0, y: 0, w: 0, h: 0 };
+  if (r.w <= 0 || r.h <= 0) return none;
+  const e = SPOT_EDGE;
+  const inner = spotWindow({ x: r.x - e, y: r.y - e, w: r.w, h: r.h }, CARD_MARGIN, CARD_GRID, { w: l.w - e * 2, h: l.h - e * 2 });
+  if (inner.w <= 0 || inner.h <= 0) return none;
+  let win = { x: inner.x + e, y: inner.y + e, w: inner.w, h: inner.h };
+  const cy = r.y + r.h / 2;
+  if (cy > bottomRects(l).top && cy < currencyTop(l)) win = trimBelow(win, currencyTop(l));
+  const top = topRects(l);
+  if (cy >= top.wave.y && cy <= top.timer.y + top.timer.h) {
+    const column = top.wave.x + top.wave.w;
+    const left = column + GUTTER;
+    const right = top.preview.x - GUTTER;
+    if (r.x >= column && win.x < left) win = { ...win, x: left, w: win.x + win.w - left };
+    else if (r.x + r.w <= column && win.x + win.w > right) win = { ...win, w: right - win.x };
+  }
+  return win;
+}
 
 /** Corner radius of a spotlight window: a circle when the window is round (a button), else the usual cut-out corner. */
 export function spotRadius(w: Rect, corner: number): number {

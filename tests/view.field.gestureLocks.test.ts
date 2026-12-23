@@ -44,7 +44,7 @@ function rig() {
   const select = vi.fn();
   const refuse = vi.fn();
   const cancelDrag = vi.fn();
-  const locks = { laser: false, sell: false };
+  const locks = { laser: false, sell: false, card: false };
   const ctx = { paused: false, lessonHold: false, selected: null, select, command, locks, events: { emit: vi.fn() } };
   const battle = {
     pending: null as unknown,
@@ -84,6 +84,15 @@ describe('the road before the laser button is out', () => {
     r.inner.up(press(FIELD_W / 2, PATH_TOP));
     expect(r.command).not.toHaveBeenCalled();
     expect(r.ctx.select).toHaveBeenCalledWith(null);
+  });
+
+
+  it('leaves the road alone under a first-encounter card, whose window may reach it', () => {
+    const r = rig();
+    r.locks.card = true;
+    r.inner.down(press(FIELD_W / 2, PATH_TOP));
+    expect(r.inner.mode).toBe('floor');
+    expect(r.command).not.toHaveBeenCalled();
   });
 });
 

@@ -7,7 +7,7 @@ import type { HintBubble } from '@/view/hud/HintBubble';
 import type { LessonBubble } from '@/view/hud/LessonBubble';
 
 /** The first-encounter scheduler against a recording host: which card is up, and what holds the battle. */
-function setup(): { hints: Hints; target: Container; shown: string[]; holds: { n: number }; skip: () => void } {
+function setup(): { hints: Hints; target: Container; shown: string[]; lit: number[]; holds: { n: number }; skip: () => void } {
   const taught = new Set<string>();
   const progress = {
     ready: true,
@@ -18,12 +18,15 @@ function setup(): { hints: Hints; target: Container; shown: string[]; holds: { n
   } as unknown as GuideProgress;
   const shown: string[] = [];
   const holds = { n: 0 };
+  const lit: number[] = [];
   const host: HintHost = {
     bubble: { boundsOf: () => ({ x: 0, y: 0, w: 100, h: 40 }) } as unknown as HintBubble,
     card: {
       show: (spec: { topic: string }) => void shown.push(spec.topic),
       hide: () => void shown.push('-'),
+      light: (r: { w: number }) => void lit.push(r.w),
     } as unknown as LessonBubble,
+    keep: () => [],
     hold: () => {
       holds.n++;
       return () => void holds.n--;
@@ -35,7 +38,7 @@ function setup(): { hints: Hints; target: Container; shown: string[]; holds: { n
   // a thing with a size to point at, on screen
   const target = new Container();
   target.addChild(new Graphics().rect(0, 0, 80, 30).fill(0xffffff));
-  return { hints, target, shown, holds, skip: () => void ((progress as { skipped: boolean }).skipped = true) };
+  return { hints, target, shown, lit, holds, skip: () => void ((progress as { skipped: boolean }).skipped = true) };
 }
 
 const view: InfoView = { show: () => undefined, hide: () => undefined };
@@ -148,5 +151,31 @@ describe('the first-encounter card and the bubbles on screen', () => {
       hints.update(0.1, true, false);
     }
     expect(shown).toEqual(['elite']);
+  });
+
+  it('moves the card once its target has come to rest elsewhere, the lit window following it there', () => {
+    const { hints, shown, lit } = setup();
+    let y = 0;
+    hints.request('speed', () => ({ x: 0, y, w: 80, h: 30 }));
+    hints.update(0.1, true, false);
+    for (y of [20, 40, 60, 60, 60, 60, 60]) hints.update(0.1, true, false);
+    expect(shown).toEqual(['speed', 'speed']);
+    expect(lit.length).toBeGreaterThan(0);
+  });
+
+  it('leaves the card up with nothing lit when its target stops being there, and drops one that was never there', () => {
+    const { hints, shown, lit, holds } = setup();
+    let there = true;
+    hints.request('sun', () => (there ? { x: 0, y: 0, w: 80, h: 30 } : null));
+    hints.update(0.1, true, false);
+    there = false;
+    hints.update(0.1, true, false);
+    expect(lit).toEqual([0]);
+    expect(holds.n).toBe(1);
+    hints.used('sun');
+    hints.request('hazards', () => null);
+    for (let i = 0; i < 3; i++) hints.update(10, true, false);
+    expect(shown).toEqual(['sun', '-']);
+    expect(holds.n).toBe(0);
   });
 });

@@ -282,10 +282,11 @@ export class ClassSheet extends Popup<void> {
       const scale = b.synergyScale(id);
       const base = t('hud.class.have', { n: distinct });
       const notes: string[] = [];
-      if (b.ribbonClass() === id) notes.push(t('hud.class.ribbonKinds', { n: relicSpec('purebred_ribbon').fx.ribbonKinds ?? 0 }));
+      const ribbonKinds = b.ribbonClass() === id ? (relicSpec('purebred_ribbon').fx.ribbonKinds ?? 0) : 0;
+      if (b.ribbonClass() === id) notes.push(t('hud.class.ribbonKinds', { n: ribbonKinds }));
       if (scale > 1) notes.push(t('hud.class.boost', { x: Math.round(scale * 100) / 100 }));
       steps.haveT.text = notes.length > 0 ? `${base} (${notes.join(', ')})` : base;
-      const goal = nextTierGoal(distinct);
+      const goal = nextTierGoal(distinct, ribbonKinds);
       steps.goalT.text = scale === 0 ? t('hud.class.off') : goal ? t('hud.class.goal', { tier: goal.tier, n: goal.missing }) : t('hud.class.goalMax');
       if (scale !== steps.scale) {
         steps.scale = scale;

@@ -62,7 +62,7 @@ class Context implements BattleContext {
   field: FieldPart | null = null;
   hud: HudPart | null = null;
   readonly clock = new BattleClock();
-  readonly locks: GestureLocks = { laser: false, sell: false };
+  readonly locks: GestureLocks = { laser: false, sell: false, card: false };
   private readonly fxClock = { timeScale: 1 };
   private readonly hitStop: ReturnType<typeof createHitStop>;
 

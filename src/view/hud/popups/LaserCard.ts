@@ -92,7 +92,7 @@ export class LaserCard extends Popup<LaserCardResult> {
     c.addChild(mods);
     y += 44;
     row(relicIcon(LASER_TOY, 56, relicDef(LASER_TOY).rarity), this.toyText(f), f.toy.has ? Color.leafDark : Color.ink);
-    row(drawIcon('energy', 50), `${t('hud.laserCard.train', { name: t('training.laser_cd.name'), n: f.training.level })}\n${t('hud.laserCard.trainFx', { cut: secondsText(f.training.perLevel), now: secondsText(f.training.cooldownCut) })}`);
+    row(drawIcon('energy', 50), `${t('hud.laserCard.train', { name: t('training.laser_cd.name'), n: f.training.level })}\n${this.trainText(f)}`);
     if (f.rule > 0) row(drawIcon('calendar', 50), t('hud.laserCard.rule', { cd: secondsText(f.rule) }));
 
     y += 10;
@@ -117,6 +117,12 @@ export class LaserCard extends Popup<LaserCardResult> {
     panel.content.addChild(c);
     this.body.addChild(panel);
     this.setContentSize(W + 80, y + 100);
+  }
+
+  /** What a training level takes off the recharge, and what the levels bought so far take off (not said while that is nothing). */
+  private trainText(f: LaserFacts): string {
+    const cut = secondsText(f.training.perLevel);
+    return f.training.cooldownCut > 0 ? t('hud.laserCard.trainFx', { cut, now: secondsText(f.training.cooldownCut) }) : t('hud.laserCard.trainPer', { cut });
   }
 
   /** "Toy Batteries (not yet)" over what it adds. */
