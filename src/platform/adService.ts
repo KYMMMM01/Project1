@@ -2,7 +2,7 @@
  * AdService: the only thing gameplay code talks to for ads.
  *
  *  - pauses the game and mutes audio before an ad and restores both in `finally` (plus a 90 s watchdog
- *    for an SDK that never answers);
+ *    for an SDK that never answers, which does not run while the ad covers the game);
  *  - grants NOTHING itself: it reports 'rewarded' only on the adapter's completion signal and the caller
  *    pays out;
  *  - enforces the per-placement limits and global rules of docs/기획서_GDD.md section 8.2 and the
@@ -335,25 +335,33 @@ export class AdService {
 
   /**
    * One ad request, fenced by the modal gate: pause + mute first, restore in `finally`, 90 s watchdog.
-   * Never rejects and never leaves the game paused.
+   * Never rejects and never leaves the game paused. The watchdog stops while the ad (or an app it opened) covers the game and starts
+   * over when the game is in front again: an ad kept open for minutes still pays, and the game does not run behind it.
    */
   private async runAd(kind: AdKind, placement: string): Promise<AdResult> {
     const lease = this.deps.modal.acquire(`ad:${kind}:${placement}`);
     if (!lease) return { shown: false, error: 'busy' };
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let offCovered: (() => void) | undefined;
     try {
       const adapter = this.deps.getAdapter();
       const request: Promise<AdResult> = Promise.resolve()
         .then(() => adapter.ads.show(kind, placement))
         .then(normalizeResult, (e: unknown) => ({ shown: false, error: errorMessage(e) }));
       const watchdog = new Promise<AdResult>((resolve) => {
-        timer = setTimeout(() => resolve({ shown: false, error: 'timeout' }), this.watchdogMs);
+        const arm = (): void => {
+          clearTimeout(timer);
+          timer = setTimeout(() => resolve({ shown: false, error: 'timeout' }), this.watchdogMs);
+        };
+        arm();
+        offCovered = adapter.ads.onCovered?.((covered) => (covered ? clearTimeout(timer) : arm()));
       });
       return await Promise.race([request, watchdog]);
     } catch (e) {
       return { shown: false, error: errorMessage(e) };
     } finally {
-      if (timer !== undefined) clearTimeout(timer);
+      clearTimeout(timer);
+      offCovered?.();
       lease.release();
     }
   }
