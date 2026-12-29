@@ -113,6 +113,7 @@ export function createAdapter(): PlatformAdapter {
   const permanent: CapListenerHandle[] = [];
   const pauseSignal = new Signal();
   const resumeSignal = new Signal();
+  const coverWatchers = new Set<(covered: boolean) => void>();
 
   // sdkReady: the SDK has started and its listeners are on. adsAllowed: the consent SDK has answered that an ad may be requested
   // (true at once where there is no consent API); it stays false while consent is unknown, so no ad goes out before it.
@@ -393,6 +394,12 @@ export function createAdapter(): PlatformAdapter {
             isActive ? resumeSignal.emit() : pauseSignal.emit(),
           );
           if (h) permanent.push(h);
+          // An ad's screen is a translucent activity: the game's activity pauses under it but does not stop, so appStateChange says
+          // nothing until the ad is closed. The activity's own pause and resume do.
+          for (const event of ['pause', 'resume'] as const) {
+            const c = await App.addListener(event, () => coverWatchers.forEach((cb) => cb(event === 'pause')));
+            if (c) permanent.push(c);
+          }
           // With no listener the plugin swallows Back where the page has no history (the title, the home screen) and nothing happens.
           // The page has history exactly while something can take Back (ui/backGesture.ts: a popup, a page, a battle); elsewhere Back
           // puts the app away as Android does for its own apps, and the game is as it was when the player comes back.
@@ -423,6 +430,10 @@ export function createAdapter(): PlatformAdapter {
         if (kind === 'rewarded') preload();
       },
       show: async (kind) => (kind === 'rewarded' ? show() : { shown: false, error: 'unsupported' }),
+      onCovered: (cb) => {
+        coverWatchers.add(cb);
+        return () => void coverWatchers.delete(cb);
+      },
     },
     storage,
     iap,

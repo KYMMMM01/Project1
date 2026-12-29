@@ -145,6 +145,48 @@ describe('AdService: 90 s watchdog', () => {
     expect(t.ads.counters.daily.revive).toBeUndefined();
   });
 
+  it('an ad kept open past 90 s still pays: time with the ad (or an app it opened) in front of the game does not count', async () => {
+    const t = makeAds();
+    let cover!: (covered: boolean) => void;
+    const off = vi.fn();
+    t.fake.adapter.ads.onCovered = (cb) => ((cover = cb), off);
+    let answer!: (v: { shown: boolean; rewarded: boolean }) => void;
+    t.fake.state.next = () => new Promise((res) => (answer = res));
+    let outcome: string | undefined;
+    void t.ads.showRewarded('revive').then((o) => (outcome = o));
+    await vi.advanceTimersByTimeAsync(1000);
+    cover(true);
+    await vi.advanceTimersByTimeAsync(10 * AD_WATCHDOG_MS);
+    expect(outcome).toBeUndefined();
+    expect(t.pauser.calls).toEqual(['block:true', 'pause:true', 'mute:true']); // the game does not run or sound behind the ad
+    cover(false);
+    answer({ shown: true, rewarded: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(outcome).toBe('rewarded');
+    expect(t.ads.counters.daily.revive).toBe(1);
+    expect(t.pauser.calls).toEqual(BRACKET);
+    expect(off).toHaveBeenCalledTimes(1);
+  });
+
+  it('back in the game with no answer from the SDK: a full watch starts, then the game is released', async () => {
+    const t = makeAds();
+    let cover!: (covered: boolean) => void;
+    t.fake.adapter.ads.onCovered = (cb) => ((cover = cb), () => undefined);
+    t.fake.state.next = () => new Promise(() => undefined);
+    let outcome: string | undefined;
+    void t.ads.showRewarded('revive').then((o) => (outcome = o));
+    await vi.advanceTimersByTimeAsync(1000);
+    cover(true);
+    await vi.advanceTimersByTimeAsync(5 * AD_WATCHDOG_MS);
+    cover(false);
+    await vi.advanceTimersByTimeAsync(AD_WATCHDOG_MS - 1);
+    expect(outcome).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(outcome).toBe('unavailable');
+    expect(t.pauser.calls).toEqual(BRACKET);
+    expect(t.ads.counters.daily.revive).toBeUndefined();
+  });
+
   it('a watchdog is armed for interstitials too, and the game is playable again afterwards', async () => {
     const t = makeAds();
     t.ads.beginRun();

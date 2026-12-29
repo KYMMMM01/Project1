@@ -876,6 +876,30 @@ describe('Capacitor (plugins)', () => {
     expect(await a.ads.show('rewarded', 'revive')).toMatchObject({ shown: false });
   });
 
+  it("tells when the ad's own screen covers the game and when the game is back in front, from the activity's pause and resume", async () => {
+    // The ad's screen is a translucent activity: the game's activity pauses under it but does not stop, so appStateChange stays silent.
+    const app = new Map<string, () => void>();
+    const { a } = await ready((x) => {
+      x.p.App = {
+        addListener: async (e: string, cb: unknown) => {
+          app.set(e, cb as () => void);
+          return { remove: () => undefined };
+        },
+      };
+    });
+    const seen: boolean[] = [];
+    const paused = vi.fn();
+    a.lifecycle.onPause(paused);
+    const off = a.ads.onCovered!((covered) => seen.push(covered));
+    app.get('pause')!();
+    app.get('resume')!();
+    expect(seen).toEqual([true, false]);
+    expect(paused).not.toHaveBeenCalled(); // the app-wide pause still follows appStateChange alone
+    off();
+    app.get('pause')!();
+    expect(seen).toEqual([true, false]);
+  });
+
   it('retries loading after a failed load', async () => {
     const { a, t } = await ready();
     a.ads.preload('rewarded', 'x'); // already loaded: no-op

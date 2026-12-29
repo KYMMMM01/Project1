@@ -71,6 +71,11 @@ export interface PlatformAds {
   preload(kind: AdKind, placement: string): void;
   /** Show an ad. MUST settle (the AdService also enforces a 90 s watchdog). Never rejects. */
   show(kind: AdKind, placement: string): Promise<AdResult>;
+  /**
+   * Something took the game's place on the screen (the ad's own screen, an app the ad opened): true; the game is in front again:
+   * false. The watchdog counts only time in front. Absent where the platform cannot tell. Returns unsubscribe.
+   */
+  onCovered?(cb: (covered: boolean) => void): () => void;
 }
 
 /** StorageBackend plus a size ceiling. Every method settles and none throws. */

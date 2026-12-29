@@ -125,6 +125,8 @@ export interface CapApp {
     cb: (state: { isActive: boolean }) => void,
   ): Promise<CapListenerHandle> | CapListenerHandle;
   addListener(event: 'backButton', cb: (state: { canGoBack: boolean }) => void): Promise<CapListenerHandle> | CapListenerHandle;
+  /** Android: the activity's own onPause / onResume. */
+  addListener(event: 'pause' | 'resume', cb: () => void): Promise<CapListenerHandle> | CapListenerHandle;
   exitApp?(): Promise<void>;
   /** Android: moveTaskToBack, what Back does on Android's own home screen. */
   minimizeApp?(): Promise<void>;
