@@ -204,8 +204,8 @@ export const ranking = {
     }
   },
 
-  /** The signed-in player's record and place on a board; null without a record (or signed out, offline). */
-  async mine(board: BoardKey): Promise<MyPlace | null> {
+  /** The signed-in player's record and place on a board, 'none' without a record; null when it cannot be read (signed out, offline). */
+  async mine(board: BoardKey): Promise<MyPlace | 'none' | null> {
     if (account.state().status !== 'on') return null;
     const k = await firebase();
     if (!k) return null;
@@ -213,7 +213,7 @@ export const ranking = {
       const call = k.fnMod.httpsCallable<{ board: BoardKey }, { entry: { score: number; name: string } | null; rank: number | null }>(k.fns, 'myRank');
       const r = await settleWithin(call({ board }).then((x) => x.data), READ_TIMEOUT_MS, null);
       if (!r) return null;
-      return r.entry && r.rank ? { score: r.entry.score, name: r.entry.name, rank: r.rank } : null;
+      return r.entry && r.rank ? { score: r.entry.score, name: r.entry.name, rank: r.rank } : 'none';
     } catch (e) {
       console.warn('[ranking] place read failed:', errorMessage(e));
       return null;

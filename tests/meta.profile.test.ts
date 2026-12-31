@@ -198,6 +198,25 @@ describe('runs', () => {
     expect(profile.pendingRun?.paidReroll).toBeUndefined();
   });
 
+  it('keeps a paid revive and a defeat with the run in progress, and a revive takes the defeat back', async () => {
+    const rig = await createTestProfile();
+    const { profile } = rig;
+    await profile.notePaidRevive();
+    await profile.noteDefeat('overrun');
+    expect(profile.pendingRun).toBeNull();
+    await playRun(rig);
+    expect((await profile.prepareRun({ mode: 'chapter', chapter: 1 })).ok).toBe(true);
+    await profile.noteDefeat('overrun');
+    expect(profile.pendingRun?.lost).toBe('overrun');
+    await profile.notePaidRevive();
+    await profile.noteDefeat(null);
+    expect(profile.pendingRun).toMatchObject({ paidRevive: true });
+    expect(profile.pendingRun).not.toHaveProperty('lost');
+    await profile.discardPendingRun();
+    expect((await profile.prepareRun({ mode: 'chapter', chapter: 1 })).ok).toBe(true);
+    expect(profile.pendingRun?.paidRevive).toBeUndefined();
+  });
+
   it('a run quit from the pause menu before any wave was cleared does not count and pays nothing', async () => {
     const rig = await createTestProfile();
     const { profile } = rig;

@@ -28,6 +28,7 @@ import { gemsBlock, passBlock } from './blocksStore';
 import { cosmeticsBlock, detachRugPreviews, disposeRugPreviews, ticketsBlock } from './blocksStyle';
 import { type Block, type BlockBuild, type ShopActions } from './blockKit';
 import { getShell } from './context';
+import { purchaseToast } from './purchaseToast';
 import { isShopSection, shortBy, type ShopSectionId } from './shopLogic';
 
 const NAV_H = 100;
@@ -486,17 +487,8 @@ class ShopTab implements TabScreen {
     } finally {
       this.busy = false;
     }
-    if (outcome === 'cancelled') {
-      toast(t('shop.buy.cancel'), 'info');
-      return;
-    }
-    if (outcome === 'failed') {
-      refusalCue();
-      toast(t('shop.buy.fail'), 'error');
-      return;
-    }
-    if (outcome === 'unavailable') {
-      toast(t('shop.buy.unavailable'), 'warning');
+    if (outcome !== 'purchased') {
+      purchaseToast(outcome);
       return;
     }
     this.feedback('purchase');

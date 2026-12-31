@@ -17,9 +17,11 @@ class ContinuePopup extends Popup<boolean> {
     super({ dismissResult: false, backdropClose: false, priority: 2 });
     const photoW = W - 80;
     const top = 100;
-    const msg = uiLabel(t('shell.cont.body'), { size: 30, wrap: W - 110, lineHeight: 42 });
+    // Without a wave save (the daily challenge has none) the run starts over: the sheet says so.
+    const again = wave === undefined;
+    const msg = uiLabel(t(again ? 'shell.cont.again.body' : 'shell.cont.body'), { size: 30, wrap: W - 110, lineHeight: 42 });
     const h = top + PHOTO_H + 38 + msg.height + 36 + BTN_H + 48;
-    const panel = new Panel({ width: W, height: h, title: t('shell.cont.title'), torn: 'bottom' });
+    const panel = new Panel({ width: W, height: h, title: t(again ? 'shell.cont.again.title' : 'shell.cont.title'), torn: 'bottom' });
 
     const photo = new ChapterPhoto({ w: photoW, h: PHOTO_H, chapter, tape: 'sky', tilt: -0.012 });
     photo.position.set(40, top);
@@ -39,7 +41,7 @@ class ContinuePopup extends Popup<boolean> {
     const y = h - 48 - BTN_H / 2;
     const answers: ReadonlyArray<{ label: string; style: 'neutral' | 'primary'; result: boolean }> = [
       { label: t('shell.cont.no'), style: 'neutral', result: false },
-      { label: t('shell.cont.yes'), style: 'primary', result: true },
+      { label: t(again ? 'shell.cont.again.yes' : 'shell.cont.yes'), style: 'primary', result: true },
     ];
     answers.forEach((a, i) => {
       const btn = new Button({ label: a.label, style: a.style, width: bw, height: BTN_H, fontSize: 40 });

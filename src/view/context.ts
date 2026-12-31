@@ -17,13 +17,15 @@ import type { Container } from 'pixi.js';
 import type { Emitter } from '@/core/events';
 import type { Tweener } from '@/core/tween';
 import type { Fx } from '@/fx';
-import type { BattleApi, BattleInit, BattleSnapshot, Fail } from '@/game';
+import type { BattleApi, BattleInit, BattleSnapshot, Fail, LossReason } from '@/game';
 
 /** Everything needed to start (or continue) one run. Built by the meta layer or by a debug URL. */
 export interface RunConfig {
   init: BattleInit;
   /** Present when continuing a run after the app was closed. */
   snapshot?: BattleSnapshot;
+  /** The run was lost in the wave of `snapshot` before the app was closed: the battle opens on "Continue?". */
+  lost?: LossReason;
   /** Cosmetic ids (see meta `profile.equipped`): board mat skin and summon-effect theme. */
   rugSkin: string;
   fxTheme: string;

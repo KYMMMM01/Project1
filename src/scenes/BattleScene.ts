@@ -199,7 +199,7 @@ export class BattleScene extends Scene {
     // the transition: each face is 20 ms of drawing, which would otherwise land on the frame of its first number.
     ensureNumberFonts();
     for (const color of NUMBER_FACES) bakeNumberFace(color);
-    this.battle = (run.snapshot ? createBattle(run.init, run.snapshot) : null) ?? createBattle(run.init);
+    this.battle = (run.snapshot ? createBattle(run.init, run.snapshot, run.lost) : null) ?? createBattle(run.init);
     const layers = this.buildLayers();
     const layout = computeBattleLayout(game.w, game.h, game.safeTop, game.safeBottom);
     this.fieldRoot.position.set(layout.fieldX, layout.fieldY);
@@ -267,6 +267,11 @@ export class BattleScene extends Scene {
   /** Pause reasons currently held (debug hooks only). */
   pauseReasons(): string[] {
     return this.context.clock.held;
+  }
+
+  /** A run resumed as lost has had its defeat staged before the app was closed: the end of the run goes straight to the HUD. */
+  override enter(): void {
+    if (this.battle.phase === 'lost') this.context.events.emit('finished', { victory: false });
   }
 
   override resize(w: number, h: number): void {

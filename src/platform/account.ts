@@ -27,22 +27,26 @@ function set(next: AccountState): void {
 
 const native = (): boolean => import.meta.env.VITE_PLATFORM === 'capacitor';
 
-/** A Google credential from Android's account sheet, null when the player closed it. */
+/** A Google credential from Android's account sheet, null when the player closed it; throws when the sheet failed (no network, no Google account). */
 async function nativeCredential(k: FirebaseKit): Promise<AuthCredential | null> {
   if (import.meta.env.VITE_PLATFORM !== 'capacitor') return null;
   const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
   try {
     const r = await FirebaseAuthentication.signInWithGoogle();
     const idToken = r.credential?.idToken;
-    return idToken ? k.authMod.GoogleAuthProvider.credential(idToken) : null;
+    if (!idToken) throw new Error('no id token');
+    return k.authMod.GoogleAuthProvider.credential(idToken);
   } catch (e) {
-    // A closed sheet, no Google account on the phone, no network: all a quiet "not now".
-    console.warn('[account] Google sheet:', errorMessage(e));
-    return null;
+    // The plugin passes on only Android's message, no code: a closed sheet says "cancelled".
+    if (/cancell?ed/i.test(errorMessage(e))) return null;
+    throw e;
   }
 }
 
 const cancelled = (e: unknown): boolean => /popup-closed|cancelled-popup|user-cancel/i.test(errorMessage(e));
+
+/** How the sign-in button ended. */
+export type SignInResult = 'ok' | 'cancelled' | 'failed';
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -101,10 +105,10 @@ export const account = {
     listen(k);
   },
 
-  /** The sign-in button. True when the player is signed in afterwards; false when they closed the sheet or it failed. */
-  async signIn(): Promise<boolean> {
+  /** The sign-in button. Never throws. */
+  async signIn(): Promise<SignInResult> {
     const k = await firebase();
-    if (!k) return false;
+    if (!k) return 'failed';
     listen(k);
     const before = state;
     set({ status: 'wait' });
@@ -113,17 +117,18 @@ export const account = {
         const cred = await nativeCredential(k);
         if (!cred) {
           set(before.status === 'wait' ? { status: 'off' } : before);
-          return false;
+          return 'cancelled';
         }
         await k.authMod.signInWithCredential(k.auth, cred);
       } else {
         await k.authMod.signInWithPopup(k.auth, new k.authMod.GoogleAuthProvider());
       }
-      return true;
+      return 'ok';
     } catch (e) {
-      if (!cancelled(e)) console.warn('[account] sign-in failed:', errorMessage(e));
       signedIn(k.auth.currentUser);
-      return false;
+      if (cancelled(e)) return 'cancelled';
+      console.warn('[account] sign-in failed:', errorMessage(e));
+      return 'failed';
     }
   },
 

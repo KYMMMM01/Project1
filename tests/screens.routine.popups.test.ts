@@ -148,7 +148,7 @@ describe('after a backup import', () => {
 });
 
 describe('when popups may open', () => {
-  const open = { shellAlive: true, transitioning: false, modalOpen: false, busy: false };
+  const open = { shellAlive: true, transitioning: false, modalOpen: false, busy: false, runWaiting: false };
 
   it('opens only on a quiet home screen', () => {
     expect(mayShowPopup(open)).toBe(true);
@@ -156,5 +156,6 @@ describe('when popups may open', () => {
     expect(mayShowPopup({ ...open, transitioning: true })).toBe(false);
     expect(mayShowPopup({ ...open, modalOpen: true })).toBe(false);
     expect(mayShowPopup({ ...open, busy: true })).toBe(false);
+    expect(mayShowPopup({ ...open, runWaiting: true })).toBe(false);
   });
 });

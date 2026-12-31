@@ -214,7 +214,7 @@ export function createAdapter(): PlatformAdapter {
                 .then(async (ok) => {
                   // processProductGrant never ran (older flow): complete the order ourselves.
                   if (ok && !sdkGrantCalled) await api.completeProductGrant({ params: { orderId } });
-                  finish(ok ? 'purchased' : 'failed');
+                  finish(ok ? 'purchased' : 'pending');
                 })
                 .catch(() => finish('failed'));
             },

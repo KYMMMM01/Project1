@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-type Listener = () => void;
+type Listener = (e?: unknown) => void;
 
 interface Pending {
   init: { mode: string; chapter: number; stake: number; seed: number };
   snapshot: { wave: number } | null;
   paidReroll?: true;
+  lost?: 'overrun' | 'boss_timeout';
 }
 
 /** Everything flow.ts reaches for, replaced by plain objects: the flow is logic, the scenes and the meta layer are not under test. */
@@ -58,6 +59,7 @@ const h = vi.hoisted(() => {
       return { ok: true as const, value: { gold: 40, bundle: {} } };
     }),
     saveSnapshot: vi.fn(async () => undefined),
+    noteDefeat: vi.fn(async (_reason: string | null) => undefined),
     refresh: vi.fn(),
     dungeonView: () => ({ entriesLeft: state.entries }),
   };
@@ -111,14 +113,14 @@ const flow = await import('@/app/flow');
 
 interface Bus {
   on(name: string, fn: Listener): void;
-  emit(name: string): void;
+  emit(name: string, e?: unknown): void;
 }
 
 function bus(): Bus {
   const map = new Map<string, Listener[]>();
   return {
     on: (name, fn) => void map.set(name, [...(map.get(name) ?? []), fn]),
-    emit: (name) => map.get(name)?.forEach((fn) => fn()),
+    emit: (name, e) => map.get(name)?.forEach((fn) => fn(e)),
   };
 }
 
@@ -226,7 +228,53 @@ describe('resuming a saved run keeps the skills setting it began with', () => {
   });
 });
 
+describe('a run the app was closed on after it was lost', () => {
+  it('records the defeat, and the revive that took it back', () => {
+    h.state.pending = { init: { mode: 'chapter', chapter: 2, stake: 1, seed: 7 }, snapshot: null };
+    const { battle, fire } = wiredBattle();
+    fire();
+    battle.emit('defeat', { reason: 'overrun' });
+    battle.emit('revive', { removed: 0 });
+    expect(h.profile.noteDefeat.mock.calls).toEqual([['overrun'], [null]]);
+    // the next run is already prepared while this battle is still on screen
+    h.state.pending = { init: { mode: 'chapter', chapter: 2, stake: 1, seed: 8 }, snapshot: null };
+    battle.emit('defeat', { reason: 'overrun' });
+    expect(h.profile.noteDefeat).toHaveBeenCalledTimes(2);
+  });
+
+  it('opens lost, without the question that would play the wave again for free', async () => {
+    h.state.runs = 3;
+    h.state.pending = { init: { mode: 'chapter', chapter: 1, stake: 0, seed: 1 }, snapshot: { wave: 15 }, lost: 'boss_timeout' };
+    await flow.offerContinue();
+    expect(h.continuePrompt).not.toHaveBeenCalled();
+    const make = h.scenes.goto.mock.calls.at(-1)?.[0] as unknown as () => { run: { lost?: string; snapshot?: unknown } };
+    expect(make().run).toMatchObject({ lost: 'boss_timeout', snapshot: { wave: 15 } });
+  });
+
+  it('is offered as a fresh start when it has no wave save (the daily challenge)', async () => {
+    h.state.runs = 3;
+    h.state.pending = { init: { mode: 'daily', chapter: 1, stake: 0, seed: 1 }, snapshot: null, lost: 'overrun' };
+    h.continuePrompt.mockResolvedValue(true);
+    await flow.offerContinue();
+    expect(h.continuePrompt).toHaveBeenCalledWith(1, undefined);
+    const make = h.scenes.goto.mock.calls.at(-1)?.[0] as unknown as () => { run: { lost?: string } };
+    expect(make().run.lost).toBeUndefined();
+  });
+});
+
 describe('giving up a run', () => {
+  it('promises no reward where there is none', async () => {
+    h.state.runs = 3;
+    const asked = async (wave: number | null): Promise<string> => {
+      h.state.pending = { init: { mode: 'daily', chapter: 1, stake: 0, seed: 1 }, snapshot: wave ? { wave } : null };
+      await flow.offerContinue();
+      return (h.confirmDialog.mock.calls.at(-1) as unknown as [{ message: string }])[0].message;
+    };
+    expect(await asked(null)).toBe('shell.cont.giveup.none');
+    expect(await asked(1)).toBe('shell.cont.giveup.none');
+    expect(await asked(2)).toBe('shell.cont.giveup.body');
+  });
+
   it('flies the paid currency to the bar and opens no sheet that asks to claim it again', async () => {
     h.state.runs = 3;
     h.state.pending = { init: { mode: 'chapter', chapter: 1, stake: 0, seed: 1 }, snapshot: { wave: 4 } };

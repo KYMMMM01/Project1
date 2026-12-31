@@ -17,7 +17,7 @@ describe('the game account without a Firebase config', () => {
     expect(firebaseConfigured()).toBe(false);
     await account.start();
     expect(account.state()).toEqual({ status: 'none' });
-    expect(await account.signIn()).toBe(false);
+    expect(await account.signIn()).toBe('failed');
     expect(await account.loadSave()).toBeNull();
     expect(await account.writeSave('{"v":1}', 10)).toBe(false);
     expect(await account.deleteAccount()).toBe('failed');

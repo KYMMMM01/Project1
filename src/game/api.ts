@@ -251,6 +251,9 @@ export interface BattleInit {
   prepaidReroll?: boolean;
 }
 
+/** What a run was lost to: too many enemies on the road, or an elite or boss that outlived its time. */
+export type LossReason = 'overrun' | 'boss_timeout';
+
 /** Opaque wave-start save produced by `snapshot()` and accepted by `createBattle(init, snapshot)`. */
 export interface BattleSnapshot {
   simVersion: number;
@@ -1190,7 +1193,7 @@ export interface BattleEvents {
   overflow: { grace: number };
   /** A relic saved the run once (nine lives). */
   rescued: { removed: number };
-  defeat: { reason: 'overrun' | 'boss_timeout' };
+  defeat: { reason: LossReason };
   revive: { removed: number };
   victory: { stats: RunStats };
 }

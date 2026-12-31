@@ -90,7 +90,11 @@ export interface PlatformAudio {
 }
 
 export type IapProductType = 'consumable' | 'nonConsumable' | 'subscription';
-export type IapOutcome = 'purchased' | 'cancelled' | 'failed' | 'unavailable';
+/**
+ * 'pending': the money may still move or has moved (the store holds the payment, or it was paid and the grant failed), the next sync
+ * grants it; 'timeout': no answer from the store for too long, a payment that still lands is granted.
+ */
+export type IapOutcome = 'purchased' | 'cancelled' | 'failed' | 'unavailable' | 'pending' | 'timeout';
 
 export interface PendingOrder {
   orderId: string;
@@ -116,6 +120,8 @@ export interface PurchaseInfo {
 }
 
 export interface PlatformIap {
+  /** As PlatformAds.onCovered, for the store's sheet: the purchase watchdog counts only time with the game in front. */
+  onCovered?(cb: (covered: boolean) => void): () => void;
   /** false while the platform bridge is missing; IapService then reports 'unavailable'. */
   isAvailable?(): boolean;
   /** Localised store prices when the platform provides them. */

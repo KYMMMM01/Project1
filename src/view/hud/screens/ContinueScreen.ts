@@ -1,7 +1,7 @@
 /**
  * "Continue?": offered once after a defeat that can still be revived. A full screen with the effect
  * spelled out on one paper page, one ad button, one gem button and a plain way out. Sandbox runs
- * continue for free.
+ * continue for free, and so does a run whose revive was paid for and then lost with the app (PendingRun.paidRevive).
  */
 import { Container, Graphics } from 'pixi.js';
 import { game } from '@/core/game';
@@ -12,21 +12,25 @@ import { ads } from '@/platform';
 import { Button, Color, drawDashedInset, drawIcon, drawPaintFill, motion, paperShape, paperSeed, ScreenScaffold, tapeStrip, toast, TweenBag, uiLabel } from '@/ui';
 import type { HudEnv } from '../env';
 import { offerRoute, wavesReached } from '../policy';
-
-export type DefeatReason = 'overrun' | 'boss_timeout' | null;
+import type { LossReason } from '@/game';
 
 /** Gems the continue costs when no ad is used (the meta layer owns the real price). */
 const GEMS = 30;
 
+/** Nothing to pay: a sandbox run, or a revive already paid for. */
+function free(env: HudEnv): boolean {
+  return env.sandbox || profile.pendingRun?.paidRevive === true;
+}
+
 /** True when the screen should be shown at all: a revive exists and an offer route is open. */
 export function canOfferContinue(env: HudEnv): boolean {
   if (!env.battle.canRevive()) return false;
-  if (env.sandbox) return true;
+  if (free(env)) return true;
   return offerRoute(ads.status('revive').reason, false) !== 'none';
 }
 
 /** Show the screen. `onDone(true)` once the run was revived, `onDone(false)` when the player gave up. */
-export function openContinue(env: HudEnv, reason: DefeatReason, onDone: (continued: boolean) => void): void {
+export function openContinue(env: HudEnv, reason: LossReason | null, onDone: (continued: boolean) => void): void {
   const scaffold = new ScreenScaffold({ title: t('hud.cont.title'), scroll: false, actionBarHeight: 0 });
   game.popupLayer.addChild(scaffold);
   const release = env.holdPause();
@@ -57,7 +61,8 @@ export function openContinue(env: HudEnv, reason: DefeatReason, onDone: (continu
     size: 30, wrap: w - 100, lineHeight: 40, color: Color.inkSoft,
   });
   why.position.set(w / 2, 344);
-  const fix = uiLabel(t(reason === 'boss_timeout' ? 'hud.cont.fix.boss' : 'hud.cont.fix.over'), { size: 32, wrap: w - 160, lineHeight: 42 });
+  const again = env.ctx.run.lost !== undefined;
+  const fix = uiLabel(t(again ? 'hud.cont.fix.again' : reason === 'boss_timeout' ? 'hud.cont.fix.boss' : 'hud.cont.fix.over'), { size: 32, wrap: w - 160, lineHeight: 42 });
   fix.position.set(w / 2, 444);
 
   // One cream page holds the story; the effect of continuing is marked with a stroke of yellow marker.
@@ -81,6 +86,8 @@ export function openContinue(env: HudEnv, reason: DefeatReason, onDone: (continu
       btn.setBusy(true);
       if (via) {
         const r = await profile.pay('revive', via);
+        // Paid for: a resume from a save older than this revive gives it back.
+        if (r.ok) void profile.notePaidRevive();
         if (finished) return;
         if (!r.ok) {
           btn.setBusy(false);
@@ -95,19 +102,39 @@ export function openContinue(env: HudEnv, reason: DefeatReason, onDone: (continu
   };
 
   let y = pageH + 120;
-  if (env.sandbox) {
+  if (free(env)) {
+    if (!env.sandbox) {
+      const paid = uiLabel(t('hud.cont.paid'), { size: 28, wrap: w - 100, color: Color.inkSoft });
+      paid.position.set(w / 2, pageH + 36);
+      c.addChild(paid);
+    }
     const go = new Button({ label: t('hud.cont.go'), icon: 'play', style: 'success', width: 560, height: 120, fontSize: 46 });
     go.position.set(w / 2, y);
     go.onTap(() => revive(go, null));
     c.addChild(go);
     y += 150;
   } else {
-    if (offerRoute(ads.status('revive').reason, false) === 'ad') {
-      const ad = new Button({ label: t('hud.cont.ad'), icon: 'ad', style: 'success', width: 560, height: 120, fontSize: 42 });
+    const adReason = ads.status('revive').reason;
+    // A lost run opens here right after the app starts, before the first ad has loaded: its button waits for the ad instead of being left out.
+    const loading = again && adReason === 'unavailable';
+    if (loading || offerRoute(adReason, false) === 'ad') {
+      const ad = new Button({ label: t('hud.cont.ad'), icon: 'ad', style: 'success', width: 560, height: 120, fontSize: 42, disabledMark: 'none' });
       ad.position.set(w / 2, y);
       ad.onTap(() => revive(ad, 'ad'));
       c.addChild(ad);
-      if (!motion.reduced) ad.startPulse({ times: 6 });
+      if (loading) {
+        ad.setEnabled(false);
+        ad.onDisabledTap(() => toast(t('hud.cont.ad.wait'), 'info'));
+        const poll = bag.run({
+          duration: 1,
+          repeat: -1,
+          onUpdate: () => {
+            if (ads.status('revive').reason !== 'ok') return;
+            ad.setEnabled(true);
+            poll.kill();
+          },
+        });
+      } else if (!motion.reduced) ad.startPulse({ times: 6 });
       y += 150;
     }
     const gem = new Button({

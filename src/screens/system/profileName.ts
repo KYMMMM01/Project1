@@ -17,11 +17,16 @@ export function onNameChange(fn: (name: string) => void): () => void {
   return events.on('change', fn);
 }
 
-/** The name to show right now, without waiting for the server. */
-export function shownName(): string {
+/** The signed-in account's name as this device last read it; '' when it never did. */
+export function keptName(): string {
   const s = account.state();
   const p = routinePrefs();
-  return s.status === 'on' && p.nickUid === s.uid && p.nick ? p.nick : t('prof.nameless');
+  return s.status === 'on' && p.nickUid === s.uid ? p.nick : '';
+}
+
+/** The name to show right now, without waiting for the server. */
+export function shownName(): string {
+  return keptName() || t('prof.nameless');
 }
 
 /** Remember `name` for the signed-in account and tell the listeners. */

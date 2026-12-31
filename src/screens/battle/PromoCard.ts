@@ -2,9 +2,9 @@ import { Container, Graphics } from 'pixi.js';
 import { t } from '@/core/i18n';
 import { bundleParts, describeBundle, iapSpec, profile } from '@/meta';
 import { iap } from '@/platform';
-import { Button, Color, Tag, drawIcon, fitLabel, toast, uiLabel } from '@/ui';
-import { refusalCue } from '@/ui/press';
+import { Button, Color, Tag, drawIcon, fitLabel, uiLabel } from '@/ui';
 import { services, type Shell } from '../contract';
+import { purchaseToast } from '../shop/purchaseToast';
 import { CARD_PAD, HEAD_GROW, HomeCard, RIM_GROW } from './HomeCard';
 import { PROMO_PRODUCT } from './promo';
 import './strings';
@@ -61,17 +61,8 @@ export class PromoCard extends HomeCard {
     this.price.setBusy(true);
     const outcome = await iap.purchase(PROMO_PRODUCT);
     if (!this.destroyed) this.price.setBusy(false);
-    if (outcome === 'cancelled') {
-      toast(t('shop.buy.cancel'), 'info');
-      return;
-    }
-    if (outcome === 'failed') {
-      refusalCue();
-      toast(t('shop.buy.fail'), 'error');
-      return;
-    }
-    if (outcome === 'unavailable') {
-      toast(t('shop.buy.unavailable'), 'warning');
+    if (outcome !== 'purchased') {
+      purchaseToast(outcome);
       return;
     }
     this.shell.refresh();

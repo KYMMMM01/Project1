@@ -692,7 +692,7 @@ describe('Apps in Toss (bridge)', () => {
     expect(t.calls).toContain('buy-cleanup');
   });
 
-  it('purchase: USER_CANCELED -> cancelled, other errors -> failed, failed grant -> failed', async () => {
+  it('purchase: USER_CANCELED -> cancelled, other errors -> failed, failed grant -> pending', async () => {
     const { a, t } = await ready();
     const run = (outcome: (p: Parameters<NonNullable<TossBridge['IAP']>['createOneTimePurchaseOrder']>[0]) => void) => {
       t.b.IAP!.createOneTimePurchaseOrder = (p) => {
@@ -708,7 +708,7 @@ describe('Apps in Toss (bridge)', () => {
       void p.options.processProductGrant({ orderId: 'o-2' });
       p.onEvent({ type: 'success', data: { orderId: 'o-2' } });
     });
-    expect(await a.iap!.purchase('gems_80', async () => false)).toBe('failed');
+    expect(await a.iap!.purchase('gems_80', async () => false)).toBe('pending');
   });
 
   it('pending orders map sku -> productId and completion goes through completeProductGrant', async () => {
@@ -1036,7 +1036,7 @@ describe('Capacitor (plugins)', () => {
       restorePurchases: vi.fn(async () => ({ customerInfo: { nonSubscriptionTransactions: tx } })),
     };
     const { a, t } = await ready((x) => (x.p.Purchases = purchases));
-    expect(await a.iap!.purchase('gems_680', async () => true)).toBe('failed');
+    expect(await a.iap!.purchase('gems_680', async () => true)).toBe('pending');
     // not completed yet: the old purchase of the same product is not this attempt
     expect(await a.iap!.pendingOrders()).toEqual([]);
     expect(purchases.getCustomerInfo).toHaveBeenCalledTimes(1);
@@ -1072,7 +1072,7 @@ describe('Capacitor (plugins)', () => {
       restorePurchases: vi.fn(async () => ({ customerInfo: { nonSubscriptionTransactions: tx } })),
     };
     const { a } = await ready((x) => (x.p.Purchases = purchases));
-    expect(await a.iap!.purchase('gems_680', async () => true)).toBe('failed'); // Play keeps it pending
+    expect(await a.iap!.purchase('gems_680', async () => true)).toBe('pending'); // Play keeps it pending
     vi.setSystemTime(new Date('2026-11-11T10:20:00Z'));
     // the player tries again and cancels: the earlier attempt stays on record
     purchases.purchaseStoreProduct.mockRejectedValueOnce({ code: '1', userCancelled: true, message: 'Purchase was cancelled.' });
@@ -1112,7 +1112,7 @@ describe('Capacitor (plugins)', () => {
     expect(await a.iap!.purchase('gems_260', async () => true)).toBe('cancelled');
     expect(await a.iap!.pendingOrders()).toEqual([]);
     // a grant that failed keeps the record, so the sync can try again
-    expect(await a.iap!.purchase('gems_260', async () => false)).toBe('failed');
+    expect(await a.iap!.purchase('gems_260', async () => false)).toBe('pending');
     expect(await a.iap!.pendingOrders()).toEqual([{ orderId: 'tx-5', productId: 'gems_260' }]);
     expect(purchases.getCustomerInfo).toHaveBeenCalledTimes(1);
   });
@@ -1147,7 +1147,7 @@ describe('Capacitor (plugins)', () => {
     expect(await a.iap!.purchase('gems_80', async () => true)).toBe('purchased');
     expect(await a.iap!.completedOrders!()).toEqual([{ orderId: 'tx-7', productId: 'gems_80', status: 'completed' }]);
     // a grant that failed keeps the record, so the pending check asks the store through the proxy as well
-    expect(await a.iap!.purchase('gems_80', async () => false)).toBe('failed');
+    expect(await a.iap!.purchase('gems_80', async () => false)).toBe('pending');
     expect(await a.iap!.pendingOrders()).toEqual([]);
     expect(purchases.getCustomerInfo).toHaveBeenCalledTimes(1);
     expect(unknown).toEqual([]);

@@ -10,7 +10,7 @@ import { game } from '@/core/game';
 import { t } from '@/core/i18n';
 import { Scene, scenes, type TransitionKind } from '@/core/scene';
 import { resumeInit } from '@/core/skillSwitch';
-import type { BattleInit, BattleSnapshot } from '@/game';
+import type { BattleInit, BattleSnapshot, LossReason } from '@/game';
 // The leaf module: the guide's index would pull its whole screen in before the first scene.
 import { guideProgress } from '@/guide/progress';
 import { bundleParts, errorKey, profile } from '@/meta';
@@ -67,10 +67,10 @@ export function dungeonEntryLeft(): boolean {
   return profile.dungeonView().entriesLeft > 0;
 }
 
-function runConfig(init: BattleInit, snapshot?: BattleSnapshot | null): RunConfig {
+function runConfig(init: BattleInit, snapshot?: BattleSnapshot | null, lost?: LossReason): RunConfig {
   return {
     init,
-    ...(snapshot ? { snapshot } : {}),
+    ...(snapshot ? { snapshot, ...(lost ? { lost } : {}) } : {}),
     rugSkin: profile.equipped.rug,
     fxTheme: profile.equipped.fx,
     runsPlayed: profile.data.stats.runs,
@@ -89,6 +89,8 @@ function onBattleCreated(scene: BattleScene): void {
   gameplayStart();
   // A restart prepares the next run while this battle is still on screen for the length of the transition: wave saves are for the run this battle was created for.
   const mine = profile.pendingRun;
+  // The save of a lost run was refused (a newer simulation) and the run starts over: it is not lost any more.
+  if (mine?.lost && battle.phase !== 'lost') void profile.noteDefeat(null);
   battle.events.on('waveStart', () => {
     crumb('wave', String(battle.wave));
     if (profile.pendingRun !== mine) return;
@@ -96,8 +98,15 @@ function onBattleCreated(scene: BattleScene): void {
     if (snapshot) void profile.saveSnapshot(snapshot);
   });
   ctx.events.on('finished', () => gameplayStop());
+  // The defeat is kept with the run, so closing the app on "Continue?" does not play the wave again for free.
+  battle.events.on('defeat', ({ reason }) => {
+    if (profile.pendingRun === mine) void profile.noteDefeat(reason);
+  });
   // The run was reported as stopped when it was lost; a revive plays on.
-  battle.events.on('revive', () => gameplayStart());
+  battle.events.on('revive', () => {
+    void profile.noteDefeat(null);
+    gameplayStart();
+  });
   ctx.retry = () => void retry(run);
 }
 
@@ -201,26 +210,29 @@ export async function startRun(request: StartRunRequest, onOpened?: () => void):
   });
 }
 
-/** The run the app was killed in: continue it, or end it with the rewards earned so far. */
+/** The run the app was killed in: continue it, or end it with the rewards earned so far. One that was already lost opens on its own "Continue?". */
 export async function offerContinue(): Promise<void> {
   await dropInterruptedTutorial();
   for (;;) {
     const pending = profile.pendingRun;
     if (!pending) return;
-    const resume = await continuePrompt(pending.init.chapter, pending.snapshot?.wave);
+    const lost = pending.snapshot ? pending.lost : undefined;
+    const resume = lost !== undefined || (await continuePrompt(pending.init.chapter, pending.snapshot?.wave));
     if (resume) {
       await loadBattleImages();
       // A paid reroll bought after the save the run resumes from comes back without a payment (the battle ignores it when the save holds it).
       const init = pending.paidReroll ? { ...pending.init, prepaidReroll: true } : pending.init;
-      const make = battleScene(runConfig(resumeInit(init), pending.snapshot));
+      const make = battleScene(runConfig(resumeInit(init), pending.snapshot, lost));
       if (!(await gotoWhenIdle(make, 'iris'))) toast(t('meta.err.unavailable'), 'warning');
       return;
     }
+    // A run that cleared no wave, or has no save (the daily challenge), pays nothing (profile.settlePendingRun).
+    const pays = (pending.snapshot?.wave ?? 1) > 1;
     const giveUp = await confirmDialog({
       title: t('shell.cont.giveup.title'),
-      message: t('shell.cont.giveup.body'),
+      message: t(pays ? 'shell.cont.giveup.body' : 'shell.cont.giveup.none'),
       confirmLabel: t('shell.cont.giveup.yes'),
-      cancelLabel: t('shell.cont.giveup.no'),
+      cancelLabel: t(pending.snapshot ? 'shell.cont.giveup.no' : 'shell.cont.giveup.again'),
       danger: true,
     });
     if (!giveUp) continue;

@@ -2,7 +2,7 @@
  * The profile facade the UI talks to: runs and sweeps, purchases, backup codes. The other commands
  * are inherited (core.ts -> economy.ts -> routines.ts). Pure rules are in the sibling modules.
  */
-import type { BattleInit, BattleMode, BattleSnapshot, DailyModifierId, RunStats } from '@/game/api';
+import type { BattleInit, BattleMode, BattleSnapshot, DailyModifierId, LossReason, RunStats } from '@/game/api';
 import { GOLD_DUNGEON_WAVES } from '@/game/data/goldDungeon';
 import { startPickOn } from '@/game/data/relics';
 import { MYTHIC_UNIT_IDS } from '@/game/data/roster';
@@ -235,6 +235,25 @@ export class Profile extends RoutineProfile {
     const p = this.data.pending;
     if (!p || p.paidReroll) return;
     p.paidReroll = true;
+    this.commit();
+    await this.flush();
+  }
+
+  /** The revive of the run in progress was paid for: kept with the run, so a resume from a save older than it does not charge it again. */
+  async notePaidRevive(): Promise<void> {
+    const p = this.data.pending;
+    if (!p || p.paidRevive) return;
+    p.paidRevive = true;
+    this.commit();
+    await this.flush();
+  }
+
+  /** The run in progress was lost (`null`: a revive took the defeat back). Closing the app on "Continue?" then does not undo the defeat. */
+  async noteDefeat(reason: LossReason | null): Promise<void> {
+    const p = this.data.pending;
+    if (!p) return;
+    if (reason) p.lost = reason;
+    else delete p.lost;
     this.commit();
     await this.flush();
   }

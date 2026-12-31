@@ -4,7 +4,7 @@
  */
 import type { AdCounters } from '@/platform/adPolicy';
 import type { IapLedger } from '@/platform/iapService';
-import type { BattleInit, BattleMode, BattleSnapshot, RelicId } from '@/game/api';
+import type { BattleInit, BattleMode, BattleSnapshot, LossReason, RelicId } from '@/game/api';
 
 // ───────────────────────────── ids ─────────────────────────────
 
@@ -178,6 +178,10 @@ export interface PendingRun {
   ticket?: string;
   /** The paid toy reroll was bought (Profile.notePaidReroll): a resume after the app died gives it back if the save is older (BattleInit.prepaidReroll). */
   paidReroll?: true;
+  /** The revive was paid for (Profile.notePaidRevive): after a resume from a save older than it, the next defeat offers it without a price. */
+  paidRevive?: true;
+  /** The run was lost and not revived yet (Profile.noteDefeat): a resume opens on "Continue?" instead of playing the wave again for free. */
+  lost?: LossReason;
 }
 
 /** What a finished run paid, kept until the next run so the result screen can show and double it. */

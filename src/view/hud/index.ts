@@ -15,7 +15,7 @@ import { renderOnce, warm, WARM_PRIO } from '@/fx';
 import { CLASS_IDS, isWaveTarget, waveKindOf } from '@/game';
 import { clearToasts, confirmDialog, popups, toast } from '@/ui';
 import { backGesture } from '@/ui/backGesture';
-import type { EnemyId, UnitId } from '@/game';
+import type { EnemyId, LossReason, UnitId } from '@/game';
 import { FIELD_W, LANE_WIDTH, PATH_BOTTOM, PATH_LEFT, PATH_RIGHT, PATH_TOP } from '@/game/geometry';
 import type { BattleContext, BattleLayout, HudAnchor, HudPart } from '../context';
 import { BossBar } from './BossBar';
@@ -38,7 +38,7 @@ import { relicOfferWait } from '@/view/staging';
 import { info } from '../info';
 import { findTwins } from './planMath';
 import { canOpenPause, REVEAL_KEYS, REVIVE_MIN_WAVES, revealFlags, type RevealKey } from './policy';
-import { canOfferContinue, openContinue, type DefeatReason } from './screens/ContinueScreen';
+import { canOfferContinue, openContinue } from './screens/ContinueScreen';
 import { RelicScreen } from './screens/RelicScreen';
 import { warmSheets } from './sheetWarm';
 import { openResult, type ResultHandle } from './screens/ResultScreen';
@@ -129,7 +129,7 @@ class Hud implements HudPart {
   private pauseOpen = false;
   private ending = false;
   private abandoned = false;
-  private defeatReason: DefeatReason = null;
+  private defeatReason: LossReason | null = null;
   private destroyed = false;
   private readonly serial = ++hudSerial;
 
@@ -300,6 +300,7 @@ class Hud implements HudPart {
       if (wait > 0 && !this.relic?.isOpen) ctx.ui.call(wait, () => this.showRelics());
       else this.showRelics();
     });
+    this.defeatReason = ctx.run.lost ?? null;
     env.on(battle.events, 'defeat', ({ reason }) => (this.defeatReason = reason));
     // A banner or caption is about to take the top of the screen: a hint waits until it has gone.
     for (const type of ['waveStart', 'synergy', 'relicGain', 'questDone', 'actClear', 'bossAbility', 'hazardWarn', 'enrage', 'rescued'] as const) {
