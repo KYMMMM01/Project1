@@ -125,8 +125,10 @@ export interface PopupGate {
   modalOpen: boolean;
   /** A claim or purchase of ours is in flight. */
   busy: boolean;
+  /** An unfinished run is about to be offered or opened: a popup of ours opened in that gap would stay on top of the battle. */
+  runWaiting: boolean;
 }
 
 export function mayShowPopup(g: PopupGate): boolean {
-  return g.shellAlive && !g.transitioning && !g.modalOpen && !g.busy;
+  return g.shellAlive && !g.transitioning && !g.modalOpen && !g.busy && !g.runWaiting;
 }

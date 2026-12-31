@@ -192,6 +192,8 @@ export async function openSettingsScreen(onChanged: () => void): Promise<void> {
 
   const build = (settle = false): void => {
     let order = 0;
+    // Two rebuilds in a row (a sign-in that fails at once): the sheets below are destroyed while some still wait to slide in, and a tween that starts on a destroyed sheet stops the game.
+    bag.killAll();
     for (const c of scaffold.content.removeChildren()) c.destroy({ children: true });
     scaffold.setTitle(t('rt.sys.settings'));
     const s = currentSettings();

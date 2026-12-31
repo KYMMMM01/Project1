@@ -9,7 +9,7 @@ import { t } from '@/core/i18n';
 import { cleanName, NAME_MAX, NAME_MIN } from '../../../functions/src/rules';
 import { ranking, type NameResult } from '@/platform';
 import { balanceWrap, Button, Color, FONT_FAMILY, Panel, Popup, popups, toast, uiLabel } from '@/ui';
-import { nameChanged } from './profileName';
+import { keptName, nameChanged } from './profileName';
 import './strings';
 
 const W = 620;
@@ -152,10 +152,9 @@ class NamePopup extends Popup<string | null> {
   }
 }
 
-/** The name change sheet; resolves to the new name, or null when the player closed it. `current` defaults to the name on the server. */
+/** The name change sheet; resolves to the new name, or null when the player closed it. `current` defaults to the name this device keeps: the sheet opens on the tap, not after a server's answer. */
 export async function changeNameFlow(current?: string): Promise<string | null> {
-  const now = current ?? (await ranking.myName()) ?? '';
-  const name = await popups.open(new NamePopup(now));
+  const name = await popups.open(new NamePopup(current ?? keptName()));
   if (name) nameChanged(name);
   return name;
 }

@@ -17,6 +17,7 @@ import { signInFlow } from './accountFlow';
 import { changeNameFlow } from './nameDialog';
 import { claimRankGrants } from './rankGrants';
 import { openProfileCard, type CardInfo } from './profileCard';
+import { shownName } from './profileName';
 import './strings';
 
 const SIDE = 28;
@@ -66,8 +67,8 @@ export function openRanking(): void {
   let closed = false;
   let board: BoardKey = 'endless';
   let view: BoardView | null | 'loading' = 'loading';
-  let mine: MyPlace | null = null;
-  /** The player's ranking name, null until read (or signed out). */
+  let mine: MyPlace | 'none' | null = null;
+  /** The player's ranking name, null until read (signed out or offline it stays null and the one kept on the device shows). */
   let name: string | null = null;
   /** Answers that come back after the player switched boards are dropped. */
   let ask = 0;
@@ -101,6 +102,11 @@ export function openRanking(): void {
     const { icon, frame, plate } = profile.look;
     return { i: icon, f: frame, p: plate, lv: accountProgress(profile.data.accountXp).level };
   };
+
+  const placeRow = (place: MyPlace): FormRow => ({
+    height: ROW_H,
+    draw: (row, w) => line(row, w, { ...place, look: myLook() }, Color.teal, true),
+  });
 
   const note = (text: string): FormRow => ({
     height: 120,
@@ -147,7 +153,7 @@ export function openRanking(): void {
         );
         const head = uiLabel(t('rt.sys.name'), { size: 24, color: Color.inkSoft, anchorX: 0, align: 'left' });
         head.position.set(SIDE, 26);
-        const n = uiLabel(name ?? t('rt.sys.rank.loading'), { size: 30, color: name ? Color.teal : Color.inkSoft, anchorX: 0, align: 'left' });
+        const n = uiLabel(name ?? (view === 'loading' ? t('rt.sys.rank.loading') : shownName()), { size: 30, color: name ? Color.teal : Color.inkSoft, anchorX: 0, align: 'left' });
         fitLabel(n, rw - SIDE * 3 - 170, 30);
         n.position.set(SIDE, 62);
         row.addChild(head, n, b);
@@ -170,9 +176,11 @@ export function openRanking(): void {
         ]
       : view === 'loading'
         ? [note(t('rt.sys.rank.loading'))]
-        : mine
-          ? [{ height: ROW_H, draw: (row, rw) => line(row, rw, { ...mine!, look: myLook() }, Color.teal, true) }]
-          : [note(t('rt.sys.rank.none'))];
+        : mine === null
+          ? [note(t('rt.sys.rank.mine.failed'))]
+          : mine === 'none'
+            ? [note(t('rt.sys.rank.none'))]
+            : [placeRow(mine)];
     const mineRows = status === 'on' ? [nameRow, ...placeRows] : placeRows;
     const top = formSheet(w, t('rt.sys.rank.mine'), mineRows, 'mustard');
     top.view.position.set(0, y);

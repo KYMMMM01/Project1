@@ -143,7 +143,7 @@ export interface IapServiceDeps {
   lang?: () => Lang;
   /** Build channel (VITE_PLATFORM), for catalogue price checks. */
   channel?: string;
-  /** A purchase sheet open longer than this in the foreground settles 'failed' and is left to the next sync. Default 5 min. */
+  /** A purchase sheet open longer than this in the foreground settles 'timeout' and is left to the next sync. Default 5 min. */
   purchaseWatchdogMs?: number;
   /** Timeout for each platform call during a sync. Default 8 s. */
   callTimeoutMs?: number;
@@ -327,22 +327,24 @@ export class IapService {
   }
 
   /**
-   * Settles 'failed' only after purchaseWatchdogMs of unbroken foreground: while the app is in the background (a bank or card app
-   * confirming the payment, or a store sheet that pauses the app) the watch starts over, so a slow payment is not reported as failed.
+   * Settles 'timeout' only after purchaseWatchdogMs of unbroken foreground: while the app is in the background (a bank or card app
+   * confirming the payment) or the store's sheet covers it, the watch stops and then starts over, so a slow payment is not given up on.
    */
   private watchForeground(attempt: Promise<IapOutcome>, adapter: PlatformAdapter): Promise<IapOutcome> {
     return new Promise<IapOutcome>((resolve) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const arm = (): void => {
         clearTimeout(timer);
-        timer = setTimeout(() => done('failed'), this.purchaseWatchdogMs);
+        timer = setTimeout(() => done('timeout'), this.purchaseWatchdogMs);
       };
       const offPause = adapter.lifecycle.onPause(() => clearTimeout(timer));
       const offResume = adapter.lifecycle.onResume(arm);
+      const offCovered = adapter.iap?.onCovered?.((covered) => (covered ? clearTimeout(timer) : arm()));
       const done = (o: IapOutcome): void => {
         clearTimeout(timer);
         offPause();
         offResume();
+        offCovered?.();
         resolve(o);
       };
       arm();

@@ -25,6 +25,7 @@ import {
 import { refusalCue } from '@/ui/press';
 import type { ContentArea, Shell, TabScreen } from '../contract';
 import type { PointResolver } from '../shell/HomePointer';
+import { purchaseToast } from '../shop/purchaseToast';
 import { payout } from '../system/kit/claimFx';
 import { paperConfetti } from '../system/kit/confetti';
 import { NoticePopup } from '../system/kit/noticePopup';
@@ -351,10 +352,8 @@ export class PassTab implements TabScreen {
     this.busy = false;
     if (this.view.destroyed) return;
     this.coupon?.setBusy(false);
-    if (outcome === 'cancelled') return;
     if (outcome !== 'purchased') {
-      refusalCue();
-      toast(t(outcome === 'unavailable' ? 'rt.pass.buyUnavailable' : 'rt.pass.buyFailed'), 'error');
+      purchaseToast(outcome);
       return;
     }
     this.shell.refresh();

@@ -95,7 +95,7 @@ export class AutoPopups {
     this.clock += dt;
     if (this.clock < CHECK_EVERY || !this.dirty || !prefsLoaded()) return;
     this.clock = 0;
-    const gate = { shellAlive: this.alive && this.homeOnScreen(), transitioning: scenes.transitioning, modalOpen: game.popupLayer.children.length > 0, busy: this.busy };
+    const gate = { shellAlive: this.alive && this.homeOnScreen(), transitioning: scenes.transitioning, modalOpen: game.popupLayer.children.length > 0, busy: this.busy, runWaiting: profile.pendingRun !== null };
     if (!mayShowPopup(gate)) return;
     this.reconcile();
     const due = nextPopup(this.facts());

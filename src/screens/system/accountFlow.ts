@@ -29,9 +29,10 @@ async function ageConfirmed(): Promise<boolean> {
 /** The sign-in button: the age question the first time, then Google's sheet. True when signed in. */
 export async function signInFlow(): Promise<boolean> {
   if (!(await ageConfirmed())) return false;
-  const ok = await account.signIn();
-  if (ok) toast(t('rt.sys.acct.signedIn'), 'success');
-  return ok;
+  const r = await account.signIn();
+  if (r === 'ok') toast(t('rt.sys.acct.signedIn'), 'success');
+  else if (r === 'failed') toast(t('rt.sys.acct.failed'), 'warning');
+  return r === 'ok';
 }
 
 export async function signOutFlow(): Promise<void> {

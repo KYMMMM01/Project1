@@ -80,7 +80,7 @@ export function createAdapter(testPayments: boolean = import.meta.env.DEV): Plat
       await write(PENDING_KEY, [...(await readPending()), { orderId, productId }]);
       if (result === 'crashed') return 'failed'; // the app "died": nothing was granted, recovery will
       const granted = await onPaid(orderId);
-      if (!granted) return 'failed';
+      if (!granted) return 'pending';
       await iap.complete(orderId);
       return 'purchased';
     },

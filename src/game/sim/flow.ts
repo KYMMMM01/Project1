@@ -662,7 +662,13 @@ export function cmdRevive(s: Sim): Fail | null {
   if (s.revived) return 'already_used';
   s.revived = true;
   let removed = 0;
-  if (s.lossReason === 'overrun') {
+  s.phase = 'wave';
+  if (s.lostInSave) {
+    // The defeat was read back from a save: the field is empty, so the wave it was lost in starts over after the usual preparation.
+    s.lostInSave = false;
+    s.wave--;
+    s.phase = 'prep';
+  } else if (s.lossReason === 'overrun') {
     removed = chaseOff(s, Math.floor(s.enemyCap * REVIVE_CAP_FRACTION));
     s.reviveGrace = REVIVE_GRACE;
     s.overflowTime = 0;
@@ -671,7 +677,6 @@ export function cmdRevive(s: Sim): Fail | null {
     s.waveDuration += REVIVE_BOSS_TIME;
   }
   s.lossReason = null;
-  s.phase = 'wave';
   if (s.ev.has('revive')) s.ev.emit('revive', { removed });
   return null;
 }

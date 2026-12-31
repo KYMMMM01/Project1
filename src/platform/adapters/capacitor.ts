@@ -45,9 +45,10 @@ const DEFAULT_EVENTS: CapAdMobEvents = {
 /** A load that neither succeeded nor failed within this long is abandoned and retried. */
 const LOAD_TIMEOUT_MS = 20_000;
 const RETRY_MS = 30_000;
-/** RevenueCat's PRODUCT_CATEGORY.NON_SUBSCRIPTION and PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR. */
+/** RevenueCat's PRODUCT_CATEGORY.NON_SUBSCRIPTION and PURCHASES_ERROR_CODE's PURCHASE_CANCELLED_ERROR and PAYMENT_PENDING_ERROR. */
 const ONE_TIME = 'NON_SUBSCRIPTION';
 const CANCELLED = '1';
+const PAYMENT_PENDING = '20';
 /** Purchases this device started and has not yet seen granted (see `pendingOrders`): productId -> start time in ms. */
 const INTENTS_KEY = 'iap.intents';
 /** A transaction this long before the attempt's start is an older purchase of the same product, not this one (clock skew margin). */
@@ -260,7 +261,13 @@ export function createAdapter(): PlatformAdapter {
     await storage.set(INTENTS_KEY, JSON.stringify(intents)).catch(() => undefined);
   }
 
+  const onCovered = (cb: (covered: boolean) => void): (() => void) => {
+    coverWatchers.add(cb);
+    return () => void coverWatchers.delete(cb);
+  };
+
   const iap: PlatformIap = {
+    onCovered,
     isAvailable: () => plugins()?.Purchases !== undefined && revenueCatKey() !== undefined,
     async products(ids) {
       const P = (await purchases())?.P;
@@ -287,16 +294,16 @@ export function createAdapter(): PlatformAdapter {
         const granted = await onPaid(orderId);
         // A grant that failed keeps the record: the next sync finds the transaction and grants it.
         if (granted) await writeIntent(productId, null);
-        return granted ? 'purchased' : 'failed';
+        return granted ? 'purchased' : 'pending';
       } catch (e) {
         const err = e as { userCancelled?: unknown; code?: unknown } | null;
         // The message is read only when the plugin gave no code: a coded error is what its code says.
         const cancelled =
           err?.userCancelled === true || err?.code === CANCELLED || (err?.code === undefined && /cancel/i.test(errorMessage(e)));
-        // Any other failure (a payment Play keeps pending is code '20') keeps the record: money may still change hands.
+        // Any other failure (and a payment Play keeps pending) keeps the record: money may still change hands.
         // A cancelled attempt takes away only its own record, never that of an earlier attempt still pending.
         if (cancelled && earlier === undefined) await writeIntent(productId, null);
-        return cancelled ? 'cancelled' : 'failed';
+        return cancelled ? 'cancelled' : err?.code === PAYMENT_PENDING ? 'pending' : 'failed';
       }
     },
     // RevenueCat finishes Play transactions itself; the pending orders are the transactions of purchases this device started and
@@ -430,10 +437,7 @@ export function createAdapter(): PlatformAdapter {
         if (kind === 'rewarded') preload();
       },
       show: async (kind) => (kind === 'rewarded' ? show() : { shown: false, error: 'unsupported' }),
-      onCovered: (cb) => {
-        coverWatchers.add(cb);
-        return () => void coverWatchers.delete(cb);
-      },
+      onCovered,
     },
     storage,
     iap,

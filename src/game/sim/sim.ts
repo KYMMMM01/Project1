@@ -6,7 +6,7 @@ import type { Emitter } from '@/core/events';
 import {
   CLASS_IDS, UNIT_IDS,
   type BattleApi, type BattleEvents, type BattleInit, type BattlePhase, type BattleSnapshot, type ClassId, type DropAction,
-  type EnemyId, type Fail, type HazardState, type QuestProgress, type LaserState, type OddsRow, type PendingChoice, type PityInfo, type RarityId, type RelicId,
+  type EnemyId, type Fail, type HazardState, type QuestProgress, type LaserState, type LossReason, type OddsRow, type PendingChoice, type PityInfo, type RarityId, type RelicId,
   type RunStats, type SpecialCellId, type UnitId, type WaveKind, type WavePreviewEntry,
 } from '../api';
 import {
@@ -179,7 +179,9 @@ export class Sim implements BattleApi {
   peakEnemies = 0;
   revived = false;
   rescueUsed = false;
-  lossReason: 'overrun' | 'boss_timeout' | null = null;
+  lossReason: LossReason | null = null;
+  /** The defeat came with the save (`createBattle`'s `lost`): a revive starts the wave over, there is no field to go on with. */
+  lostInSave = false;
   reviveGrace = 0;
   dangerLevel = 0;
   freeRerolls = 0;
@@ -257,7 +259,7 @@ export class Sim implements BattleApi {
 
   readonly onTargetKilled = (e: SimEnemy): void => targetKilled(this, e);
 
-  constructor(init: BattleInit, snap: SnapData | null) {
+  constructor(init: BattleInit, snap: SnapData | null, lost?: LossReason) {
     this.init = init;
     this.events = this.ev;
     this.mode = init.mode;
@@ -344,6 +346,13 @@ export class Sim implements BattleApi {
     this.laser.cooldown = 0;
     refresh(this);
     if (!snap && this.startPick) openStartPick(this);
+    if (snap && lost) {
+      // As the defeat left it: on the lost wave, not in the preparation before it.
+      this.wave = snap.wave;
+      this.phase = 'lost';
+      this.lossReason = lost;
+      this.lostInSave = true;
+    }
   }
 
   /** Puts the wave-start save back: the run waits in prep with an empty field, then starts that wave. */

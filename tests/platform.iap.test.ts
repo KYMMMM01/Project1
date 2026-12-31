@@ -83,6 +83,7 @@ describe('IapService.purchase', () => {
   it.each([
     ['cancelled', 'cancelled'],
     ['failed', 'failed'],
+    ['pending', 'pending'],
   ] as const)("passes through '%s' and restores pause/mute without granting", async (outcome, expected) => {
     const t = makeIap();
     const w = wallet();
@@ -126,7 +127,7 @@ describe('IapService.purchase', () => {
     t.fake.state.purchase = () => new Promise(() => undefined);
     const p = t.iap.purchase('gems_80');
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(await p).toBe('failed');
+    expect(await p).toBe('timeout');
     expect(t.pauser.calls).toEqual(BRACKET);
     expect(t.modal.busy).toBe(false);
   });
@@ -142,7 +143,7 @@ describe('IapService.purchase', () => {
       });
     const p = t.iap.purchase('gems_80');
     await vi.advanceTimersByTimeAsync(1000);
-    expect(await p).toBe('failed');
+    expect(await p).toBe('timeout');
     expect(await pay()).toBe(true);
     expect(await pay()).toBe(true);
     expect(w.calls).toHaveLength(1);
@@ -173,6 +174,27 @@ describe('IapService.purchase', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(outcome).toBe('purchased');
     expect(w.calls).toHaveLength(1);
+  });
+
+  it("the store's sheet over the game stops the watchdog, and it starts over once the game is in front", async () => {
+    const t = makeIap({ purchaseWatchdogMs: 1000 });
+    t.iap.setGrantHandler(wallet().handler);
+    let cover!: (covered: boolean) => void;
+    const off = vi.fn();
+    t.fake.adapter.iap!.onCovered = (cb) => ((cover = cb), off);
+    t.fake.state.purchase = () => new Promise(() => undefined);
+    let outcome: string | undefined;
+    void t.iap.purchase('gems_80').then((o) => (outcome = o));
+    await vi.advanceTimersByTimeAsync(0);
+    cover(true);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(outcome).toBeUndefined();
+    cover(false);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(outcome).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(outcome).toBe('timeout');
+    expect(off).toHaveBeenCalledTimes(1);
   });
 
   it('refuses to claim success when the adapter never reported an order', async () => {

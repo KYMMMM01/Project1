@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { RelicId } from '@/game/api';
+import type { BattleSnapshot, RelicId } from '@/game/api';
 import { createBot } from '@/game/sim/bots';
 import { createBattle } from '@/game/sim/create';
 import { SIM_VERSION } from '@/game/sim/snapshot';
@@ -756,6 +756,48 @@ describe('revive', () => {
     expect(sim.phase).toBe('lost');
     expect(sim.canRevive()).toBe(false);
     expect(sim.revive()).toBe('not_available');
+  });
+});
+
+describe('a run resumed as lost', () => {
+  function lostCopy(reason: 'overrun' | 'boss_timeout' = 'overrun'): { snap: BattleSnapshot; back: Sim } {
+    const sim = newSim();
+    rich(sim, 2000, 6);
+    for (let i = 0; i < 4; i++) sim.summon();
+    advance(sim, 3.05 + 15 * 2 + 0.2);
+    const snap = sim.snapshot()!;
+    expect(snap.wave).toBe(3);
+    return { snap, back: createBattle(initOf(), snap, reason) as Sim };
+  }
+
+  it('stands on the wave it was lost in and does not move until it is revived', () => {
+    const { back } = lostCopy('boss_timeout');
+    expect([back.phase, back.lossReason, back.wave, back.getStats().wavesCleared]).toEqual(['lost', 'boss_timeout', 3, 2]);
+    advance(back, 5);
+    expect([back.phase, back.wave]).toEqual(['lost', 3]);
+    expect(back.canRevive()).toBe(true);
+  });
+
+  it('plays that wave from its start once revived, and has no second revive', () => {
+    const { back, snap } = lostCopy();
+    const waves = record(back, 'waveStart');
+    expect(back.revive()).toBeNull();
+    expect(back.phase).toBe('prep');
+    advance(back, 3.05);
+    expect(waves.map((w) => w.wave)).toEqual([3]);
+    expect(back.getStats().revived).toBe(true);
+    // The save of the wave holds the revive from here on, and nothing in it says "lost".
+    const again = createBattle(initOf(), back.snapshot()!) as Sim;
+    expect([again.phase, again.canRevive(), again.revived]).toEqual(['prep', false, true]);
+    expect(back.snapshot()!.wave).toBe(snap.wave);
+  });
+
+  it('cannot be revived when its save already holds a revive', () => {
+    const { back } = lostCopy();
+    back.revive();
+    advance(back, 3.05);
+    const spent = createBattle(initOf(), back.snapshot()!, 'overrun') as Sim;
+    expect([spent.phase, spent.canRevive()]).toEqual(['lost', false]);
   });
 });
 
